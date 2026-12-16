@@ -1,0 +1,69 @@
+# Configuración (`.qeval.toml`) y supresión inline
+
+[← Volver al README](../README.md)
+
+Puedes generar una configuración base con `uv run qeval init .` y ajustarla según tu proyecto:
+
+```toml
+[project]
+name = "mi-aplicacion"
+type = "application" # "application" | "library"
+languages = ["auto"]
+
+[scan]
+exclude = ["migrations/**", "*.generated.ts"]
+ignore_rules = []
+
+[weights]
+maintainability = 0.25
+complexity = 0.30
+tests = 0.20
+security = 0.25
+
+[quality_gate]
+fail_under = 65.0
+fail_on_critical_security = true
+min_pillar_scores = {}
+fail_on_any_critical = true                               # v0.4.0
+blocking_rules = ["AGENT-001", "AGENT-002", "AGENT-003"]  # v0.4.0: HIGH+ bloquea el gate
+min_diff_coverage = 80.0                                  # v0.4.0: qeval check, cobertura de líneas cambiadas
+require_diff_coverage = false                             # v0.4.0: exigir reporte reciente (o --run-tests)
+
+[thresholds.maintainability]
+max_file_sloc = 400
+max_function_sloc = 50
+max_duplication_pct = 5.0
+
+[thresholds.complexity]
+max_cyclomatic = 10
+max_cognitive = 15
+max_nesting_depth = 3
+max_lcom = 1
+max_afferent_efferent_hub = 12
+max_inheritance_depth = 3
+
+# Reglas opcionales de fronteras entre capas (ARCH-003)
+# [[architecture.forbidden_imports]]
+# from_pattern = "services/*.py"
+# to_pattern = "infra/*.py"
+
+[thresholds.tests]
+min_line_coverage = 80.0
+min_test_to_code_ratio = 0.5
+coverage_paths = ["coverage.xml", "lcov.info", "coverage/lcov.info", "coverage.json"]
+
+[ai]
+enabled = false
+model = "gemini-4-hydrogen"
+max_hotspots = 10
+```
+
+Para silenciar un falso positivo puntual en la línea actual o en la línea inmediatamente siguiente:
+
+```python
+API_TOKEN = "placeholder_for_docs"  # qeval:ignore SEC-001 -- ejemplo documentado
+```
+
+```typescript
+element.innerHTML = safeStaticHtml; // qeval:ignore SEC-002
+```
