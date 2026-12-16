@@ -50,6 +50,13 @@ def js_package_name(spec: str) -> str:
     return "/".join(parts[:2]) if spec.startswith("@") and len(parts) > 1 else parts[0]
 
 
+def _typed_module(types_package: str) -> str:
+    """Module described by an `@types/` package: `@types/k6` -> `k6`, `@types/babel__core` -> `@babel/core`."""
+    name = types_package.removeprefix("@types/")
+    scope, sep, rest = name.partition("__")
+    return f"@{scope}/{rest}" if sep else name
+
+
 class JsImportChecker:
     """Resolve JS/TS imports against files on disk, package.json manifests and tsconfig aliases."""
 
@@ -75,6 +82,7 @@ class JsImportChecker:
             deps = data.get(section)
             if isinstance(deps, dict):
                 self.declared.update(str(k) for k in deps)
+                self.declared.update(_typed_module(str(k)) for k in deps if str(k).startswith("@types/"))
 
     def _register_tsconfig(self, path: Path) -> None:
         """Register `compilerOptions.paths` alias prefixes and `baseUrl` roots."""

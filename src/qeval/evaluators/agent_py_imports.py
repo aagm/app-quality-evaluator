@@ -72,7 +72,8 @@ class PythonDependencyEvidence:
         candidates = {norm, *(normalize_dist_name(a) for a in IMPORT_ALIASES.get(top_level, ()))}
         if candidates & self.declared:
             return True
-        return any(_dist_matches(dist, norm) for dist in self.declared)
+        joined = norm.replace("-", "")  # `pythonjsonlogger` is provided by `python-json-logger`
+        return any(_dist_matches(dist, norm) or dist.replace("-", "") == joined for dist in self.declared)
 
 
 def _dist_matches(dist: str, norm: str) -> bool:
@@ -248,6 +249,8 @@ class LocalPythonIndex:
                 self.dirs.add(current)
                 current = str(PurePosixPath(current).parent)
         self.roots: set[str] = {"", "src"} | {self._root_of(rel) for rel in self.by_path}
+        # src layout: a `src` folder is what packaging tools put on sys.path, even if it has an `__init__.py`
+        self.roots |= {d for d in self.dirs if PurePosixPath(d).name == "src"}
 
     def _is_package(self, rel_dir: str) -> bool:
         """Return True if `rel_dir` contains an `__init__.py`."""
