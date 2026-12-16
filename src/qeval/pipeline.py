@@ -26,6 +26,7 @@ class ScanOptions:
     run_tests: bool = False
     enable_ai: bool = False
     ai_model: str | None = None
+    ai_provider: str | None = None
     strict_tools: bool = False
     ai_client: object | None = None
     live_vulns: bool = False
@@ -36,17 +37,18 @@ class ScanOptions:
 
 
 def _run_optional_ai(
-    context: object,
+    context: ProjectContext,
     raw_results: dict[str, PillarRawResult],
     opts: ScanOptions,
     warnings: list[str],
 ) -> None:
     """Execute optional AI semantic analyzer when enabled."""
-    analyzer = AISemanticAnalyzer(context.config.ai.model)  # type: ignore[attr-defined]
+    ai_config = context.config.ai
+    analyzer = AISemanticAnalyzer(ai_config.model, ai_config.provider)
     if analyzer.deprecation_notice:
         warnings.append(analyzer.deprecation_notice)
     try:
-        ai_findings = analyzer.analyze(context, raw_results, client=opts.ai_client)  # type: ignore[arg-type]
+        ai_findings = analyzer.analyze(context, raw_results, client=opts.ai_client)
         raw_results["complexity"].findings.extend(ai_findings)
     except AIAnalyzerError as exc:
         if opts.strict_tools:
@@ -77,6 +79,8 @@ def run_scan_with_context(
         config.ai.enabled = True
     if opts.ai_model is not None:
         config.ai.model = opts.ai_model
+    if opts.ai_provider is not None:
+        config.ai.provider = opts.ai_provider
 
     scan_result = scan_project(
         target_path,

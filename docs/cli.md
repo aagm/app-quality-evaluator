@@ -31,6 +31,10 @@ uv run qeval scan . --live-vulns
 
 # Activar análisis semántico opcional con Gemini (requiere GEMINI_API_KEY)
 uv run qeval scan . --ai --ai-model gemini-4-hydrogen
+
+# ... o con Claude (`uv sync --extra claude`; credenciales: `ant auth login` o ANTHROPIC_API_KEY)
+uv run qeval scan . --ai --ai-provider claude
+uv run qeval scan . --ai --ai-model claude-sonnet-5-5   # un modelo claude-* ya selecciona Claude
 ```
 
 | Flag | Corto | Default | Descripción |
@@ -42,8 +46,9 @@ uv run qeval scan . --ai --ai-model gemini-4-hydrogen
 | `--fail-under` | — | `65.0` | Score global mínimo para superar el Quality Gate |
 | `--coverage-file` | — | auto | Ruta explícita a `coverage.xml`, `lcov.info` o `coverage.json` |
 | `--run-tests` | — | `False` | Ejecuta el runner (`uv run pytest`, `pytest` o `npm test`) para generar cobertura |
-| `--ai` | — | `False` | Activa el análisis semántico opcional con Gemini |
-| `--ai-model` | — | `gemini-4-hydrogen` | Modelo Gemini a utilizar con `--ai` (modelos legacy se actualizan automáticamente) |
+| `--ai` | — | `False` | Activa el análisis semántico opcional (Gemini o Claude) |
+| `--ai-provider` | — | `gemini` | Proveedor para `--ai`: `gemini` o `claude` (también `[ai] provider`) |
+| `--ai-model` | — | `gemini-4-hydrogen` / `claude-opus-5-5` | Modelo para `--ai`, por defecto el del proveedor. Un modelo `claude-*` selecciona Claude; los modelos Gemini legacy se actualizan automáticamente |
 | `--live-vulns` | — | `False` | Consulta vulnerabilidades CVE/GHSA/RUSTSEC en tiempo real vía OSV.dev con caché local de 24h |
 | `--verbose` | `-v` | `False` | Muestra también hallazgos `LOW` e `INFO` en terminal |
 | `--no-gate` | — | `False` | Devuelve siempre código `0` aunque falle el Quality Gate |

@@ -45,6 +45,11 @@ ASSERT_METHODS = frozenset(
 )
 
 
+def _is_assertion_call(leaf: str) -> bool:
+    """unittest `assert*` methods (assertRaisesRegex, assertGreater...) and mock `assert_*` checks."""
+    return leaf in ASSERT_METHODS or (leaf.startswith("assert") and len(leaf) > len("assert"))
+
+
 def _extract_name(node: ast.AST) -> str:
     """Resolve simple attribute/name AST nodes to a dotted string."""
     if isinstance(node, ast.Name):
@@ -207,7 +212,7 @@ class _FunctionComplexityVisitor(ast.NodeVisitor):
     def visit_Call(self, node: ast.Call) -> None:
         call_name = _extract_name(node.func)
         leaf = call_name.split(".")[-1]
-        if leaf in ASSERT_METHODS or call_name.endswith("pytest.raises") or leaf == "raises":
+        if _is_assertion_call(leaf) or call_name.endswith("pytest.raises") or leaf == "raises":
             self.assertion_count += 1
         if leaf in MOCK_IDENTIFIERS or "patch" in call_name.split("."):
             self.mock_count += 1

@@ -54,9 +54,12 @@ coverage_paths = ["coverage.xml", "lcov.info", "coverage/lcov.info", "coverage.j
 
 [ai]
 enabled = false
-model = "gemini-4-hydrogen"
+provider = "gemini"            # "gemini" | "claude"
+model = "gemini-4-hydrogen"    # con provider = "claude" se usa claude-opus-5-5 si no indicas un modelo claude-*
 max_hotspots = 10
 ```
+
+**Análisis semántico con Claude.** Con `provider = "claude"` (o `--ai-provider claude`), `qeval` usa el SDK oficial `anthropic` (`uv sync --extra claude`) y toma las credenciales de `ant auth login` o de `ANTHROPIC_API_KEY`. Pide la respuesta como JSON validado contra un esquema (`output_config.format`) con `effort: "high"`. Para los modelos que lo admiten (Opus 5.5, Opus 5, Sonnet 5.5, Fable 5.1/5.2) activa el *fallback* del servidor (`fallbacks: "default"`): si Claude declina la petición, la API la repite con el modelo alternativo que recomienda Anthropic. Se envía el mismo resumen estructural compacto que con Gemini, nunca el repositorio entero.
 
 Para silenciar un falso positivo puntual en la línea actual o en la línea inmediatamente siguiente:
 

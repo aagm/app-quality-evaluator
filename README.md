@@ -9,7 +9,7 @@ CLI que mide la calidad técnica de un proyecto (Python, JS/TS, Rust y Go) en cu
 | **Cobertura y tests** | 20% | Cobertura real (o heurística sin reporte), *test smells*, *hotspots* sin cubrir y pirámide de tests |
 | **Seguridad** | 25% | Secretos, SAST con *taint tracking*, cripto débil, configuración insegura y dependencias vulnerables (OSV.dev) |
 
-Todo el análisis es local y determinista; el análisis semántico con Gemini (`--ai`) es opcional. Está desarrollada con *Spec-Driven Development*: el contrato completo está en [SPEC.md](SPEC.md).
+Todo el análisis es local y determinista; el análisis semántico con IA (`--ai`, con Gemini o con Claude) es opcional. Está desarrollada con *Spec-Driven Development*: el contrato completo está en [SPEC.md](SPEC.md).
 
 **Pensada también para agentes de código (`v0.4.0`).** Detecta los errores típicos del código generado por IA (imports alucinados, nombres no definidos, stubs, excepciones tragadas, tests que mockean lo que prueban). Con `qeval check` compara el árbol de trabajo con una base git: falla por lo que empeora, por las líneas nuevas sin tests y por la **manipulación del propio control de calidad** (tests borrados o debilitados, `skip`, supresiones, umbrales relajados). Como *Stop hook* de Claude Code, impide que el agente dé la tarea por terminada si empeora la calidad.
 
@@ -28,10 +28,10 @@ uv tool install --editable .     # opcional: `qeval` disponible en cualquier car
 # Sin instalación global, desde otra carpeta:
 uv run --project /ruta/a/app_qualityevaluator qeval scan /ruta/al/proyecto
 
-# Extras opcionales: `ai` (google-genai>=3.2.0, para --ai) y `ui` (typer, rich, pydantic)
-uv sync --extra ai
+# Extras opcionales: `ai` (Gemini, google-genai), `claude` (Claude, anthropic) y `ui` (typer, rich, pydantic)
+uv sync --extra ai       # --ai con Gemini: requiere GEMINI_API_KEY
+uv sync --extra claude   # --ai con Claude: `ant auth login` o ANTHROPIC_API_KEY
 uv sync --extra ui
-export GEMINI_API_KEY="tu_api_key"   # solo para --ai
 ```
 
 ## Inicio rápido
@@ -43,6 +43,7 @@ qeval check .                        # ¿qué ha empeorado respecto al último c
 qeval check . --run-tests            # además: tests en verde y líneas cambiadas cubiertas
 qeval init .                         # genera un .qeval.toml inicial
 qeval explain AGENT-002              # fórmula y ejemplos de una regla
+qeval scan . --ai --ai-provider claude   # revisión semántica opcional con Claude (o Gemini, por defecto)
 ```
 
 Para que un agente de Claude Code no pueda terminar con regresiones, añade a `.claude/settings.json` (o `settings.local.json`) del proyecto:
@@ -73,6 +74,6 @@ Para que un agente de Claude Code no pueda terminar con regresiones, añade a `.
 ## Tests
 
 ```bash
-uv run pytest -v     # 49 tests, incluidos los 19 escenarios de aceptación de SPEC.md
+uv run pytest -v     # 56 tests, incluidos los 19 escenarios de aceptación de SPEC.md
 uv run qeval scan .  # auto-evaluación: 90.9 / 100, grado A
 ```

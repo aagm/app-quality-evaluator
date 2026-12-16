@@ -20,6 +20,9 @@ ui = [
 ai = [
   "google-genai>=3.2.0",
 ]
+claude = [
+    "anthropic>=2.21.0",
+]
 
 [dependency-groups]
 dev = [

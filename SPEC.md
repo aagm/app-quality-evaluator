@@ -55,7 +55,7 @@ flowchart TD
     Eval3 --> Aggregator
     Eval4 --> Aggregator
 
-    Aggregator -. "Opcional (--ai)" .-> AI["AI Semantic Analyzer (Gemini via google-genai)"]
+    Aggregator -. "Opcional (--ai)" .-> AI["AI Semantic Analyzer (Gemini via google-genai o Claude via anthropic)"]
     AI -.-> Aggregator
 
     Aggregator --> Engine["Scoring and Quality Gate Engine"]
@@ -84,7 +84,7 @@ flowchart TD
    - Cada evaluador recibe el contexto del proyecto (`ProjectContext` con módulos parseados, manifiestos y configuración) y devuelve un `PillarRawResult` con métricas medidas y una lista de `Finding`.
 
 4. **AI Semantic Analyzer (`ai`) — Opcional (`--ai`)**
-   - Se activa únicamente cuando el usuario pasa `--ai` (o lo habilita en `.qeval.toml`) y dispone de credenciales configuradas (`GEMINI_API_KEY`).
+   - Se activa únicamente cuando el usuario pasa `--ai` (o lo habilita en `.qeval.toml`) y dispone de credenciales configuradas: `GEMINI_API_KEY` para Gemini o, con `--ai-provider claude` / `[ai] provider = "claude"`, `ant auth login` o `ANTHROPIC_API_KEY` para Claude (`claude-opus-5-5` por defecto, salida JSON con esquema y *fallback* del servidor si el modelo declina).
    - **Privacidad y eficiencia de contexto:** No envía todo el repositorio indiscriminadamente. Envía un *bundle* compacto generado determinísticamente:
      - Resumen del grafo de dependencias (módulos centrales, ciclos, índices de inestabilidad).
      - Listado de abstracciones huérfanas y capas pass-through candidatas.
@@ -459,7 +459,8 @@ Ejecuta el análisis completo sobre `PATH` (por defecto `.`).
 | `--coverage-file` | `Path` | auto | Ruta explícita a `coverage.xml` o `lcov.info` |
 | `--run-tests` | `bool` | `False` | Ejecuta el runner de tests del proyecto para obtener cobertura real |
 | `--ai` | `bool` | `False` | Activa el análisis semántico opcional de arquitectura/sobre-ingeniería |
-| `--ai-model` | `str` | `gemini-4-hydrogen` | Modelo Gemini a utilizar cuando `--ai` está activo |
+| `--ai-provider` | `str` | `gemini` | Proveedor de `--ai`: `gemini` o `claude` |
+| `--ai-model` | `str` | `gemini-4-hydrogen` / `claude-opus-5-5` | Modelo para `--ai` (por defecto el del proveedor; un modelo `claude-*` selecciona Claude) |
 | `--live-vulns` | `bool` | `False` | Consulta vulnerabilidades CVE/GHSA en tiempo real vía API OSV.dev (con caché local de 24h) |
 | `--verbose`, `-v` | `bool` | `False` | Muestra todos los hallazgos (`LOW` e `INFO` incluidos) en terminal |
 | `--no-gate` | `bool` | `False` | Devuelve siempre exit code `0` aunque falle el Quality Gate (útil para auditoría inicial) |
@@ -528,6 +529,7 @@ coverage_paths = ["coverage.xml", "coverage/lcov.info"]
 
 [ai]
 enabled = false
+provider = "gemini"            # "gemini" | "claude"
 model = "gemini-4-hydrogen"
 max_hotspots = 10
 ```
@@ -700,7 +702,7 @@ Tip: Ejecuta `qeval scan --ai` para auditoría semántica de sobre-ingeniería o
 - **Then** el hallazgo se omite y el proceso finaliza con código de salida `0`.
 
 ### Escenario 5: Análisis Semántico Híbrido Opcional (`--ai`)
-- **Given** un proyecto con `GEMINI_API_KEY` configurada y un patrón Factory sobre-complicado para instanciar una sola clase de configuración.
+- **Given** un proyecto con credenciales de IA configuradas (`GEMINI_API_KEY`, o `ant auth login` / `ANTHROPIC_API_KEY` con `--ai-provider claude`) y un patrón Factory sobre-complicado para instanciar una sola clase de configuración.
 - **When** el usuario ejecuta `qeval scan . --ai`.
 - **Then** los cuatro evaluadores deterministas se ejecutan primero, se envía únicamente el resumen estructural y hotspots al `AI Semantic Analyzer`, y los hallazgos adicionales devueltos aparecen etiquetados con `source: "ai"` y regla `OVER-AI`.
 - **When** el usuario ejecuta `qeval scan .` sin `--ai`.

@@ -14,6 +14,8 @@ class ConfigError(ValueError):
 
 VALID_PILLARS: tuple[str, ...] = ("maintainability", "complexity", "tests", "security")
 DEFAULT_AI_MODEL = "gemini-4-hydrogen"
+DEFAULT_CLAUDE_MODEL = "claude-opus-5-5"
+AI_PROVIDERS: tuple[str, ...] = ("gemini", "claude")
 DEPRECATED_MODEL_PREFIXES: tuple[str, ...] = ("gemini-2.5", "gemini-2.0", "gemini-1.5")
 
 
@@ -87,9 +89,10 @@ class QualityGateConfig:
 
 @dataclass
 class AIConfig:
-    """Configuration for optional Gemini semantic analysis."""
+    """Configuration for the optional semantic analysis (`provider`: gemini or claude)."""
 
     enabled: bool = False
+    provider: str = "gemini"
     model: str = DEFAULT_AI_MODEL
     max_hotspots: int = 10
 
@@ -129,6 +132,23 @@ def normalize_ai_model(model: str) -> tuple[str, str | None]:
         )
         return DEFAULT_AI_MODEL, notice
     return cleaned or DEFAULT_AI_MODEL, None
+
+
+def resolve_ai_settings(provider: str | None, model: str | None) -> tuple[str, str, str | None]:
+    """Resolve `(provider, model, notice)`: a `claude-*` model selects Claude; each provider has its default model."""
+    chosen = (provider or "gemini").strip().lower()
+    if chosen not in AI_PROVIDERS:
+        raise ConfigError(f"Proveedor de IA desconocido: '{provider}' (usa {' o '.join(AI_PROVIDERS)}).")
+    cleaned = (model or "").strip()
+    if cleaned.startswith("claude-"):
+        return "claude", cleaned, None
+    if chosen == "claude":
+        notice = None
+        if cleaned and cleaned != DEFAULT_AI_MODEL:
+            notice = f"El modelo '{cleaned}' no es de Claude; se usa '{DEFAULT_CLAUDE_MODEL}'."
+        return "claude", DEFAULT_CLAUDE_MODEL, notice
+    gemini_model, notice = normalize_ai_model(cleaned or DEFAULT_AI_MODEL)
+    return "gemini", gemini_model, notice
 
 
 def _apply_section_fields(target: Any, data: dict[str, Any]) -> None:
@@ -234,7 +254,7 @@ def load_config(root_path: Path, config_path: Path | None = None) -> QEvalConfig
 
     if "ai" in raw:
         _apply_section_fields(cfg.ai, raw["ai"])
-        cfg.ai.model, _ = normalize_ai_model(cfg.ai.model)
+        cfg.ai.provider, cfg.ai.model, _ = resolve_ai_settings(cfg.ai.provider, cfg.ai.model)
 
     return cfg
 
@@ -281,6 +301,7 @@ def generate_default_config_toml(root_path: Path, languages: list[str]) -> str:
         'coverage_paths = ["coverage.xml", "lcov.info", "coverage/lcov.info", "coverage.json"]\n\n'
         "[ai]\n"
         "enabled = false\n"
+        'provider = "gemini"  # "gemini" | "claude" (un modelo claude-* también selecciona Claude)\n'
         f'model = "{DEFAULT_AI_MODEL}"\n'
         "max_hotspots = 10\n"
     )

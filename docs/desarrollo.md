@@ -23,7 +23,8 @@ app_qualityevaluator/
 │   ├── scanner.py                           # Descubrimiento, .gitignore/.qevalignore y supresión inline
 │   ├── scoring.py                           # Fórmulas de puntuación, grados A-F, bloqueantes y Quality Gate
 │   ├── ai/
-│   │   └── semantic_analyzer.py             # Analizador semántico opcional con google-genai
+│   │   ├── semantic_analyzer.py             # Analizador semántico opcional (resumen, prompt y elección de proveedor)
+│   │   └── claude_backend.py                # Backend de Claude (SDK anthropic, salida JSON con esquema)
 │   ├── parsers/
 │   │   ├── base.py                          # Interfaz LanguageParser, ParsedModule y ProjectContext
 │   │   ├── python_metrics.py                # Helpers AST: LCOM4, dead code y clones Tipo 2
@@ -51,6 +52,7 @@ app_qualityevaluator/
 │       └── markdown_reporter.py             # Exportadores JSON y Markdown
 └── tests/
     ├── test_acceptance_scenarios.py         # Escenarios 1..6 de SPEC.md
+    ├── test_ai_providers.py                 # --ai con Gemini o Claude (proveedor, petición, rechazos)
     ├── test_complexity_and_ai.py            # Tarjan SCC, OVER-003, entropía y mock Gemini
     ├── test_evaluators_and_cli.py           # LCOV/JSON, SAST, CLI init/rules/explain
     ├── test_scanner_and_parsers.py          # .gitignore, parsers Python/JS/TS/Go, DRY
@@ -61,7 +63,7 @@ app_qualityevaluator/
 
 ## Tests y auto-evaluación
 
-Ejecuta los 49 tests (incluyendo los 19 escenarios de aceptación end-to-end de [SPEC.md](../SPEC.md)) con:
+Ejecuta los 56 tests (incluyendo los 19 escenarios de aceptación end-to-end de [SPEC.md](../SPEC.md)) con:
 
 ```bash
 uv run pytest -v

@@ -134,5 +134,26 @@ class ScannerAndParsersTestCase(unittest.TestCase):
             self.assertEqual(go_mod.functions[0].name, "Compute")
 
 
+    def test_all_unittest_and_mock_assertions_count(self) -> None:
+        """assertRaisesRegex, assertGreater, assertIsNotNone and mock assert_* are assertions."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "app.py").write_text("def f() -> int:\n    return 1\n", encoding="utf-8")
+            (root / "tests").mkdir()
+            (root / "tests" / "test_app.py").write_text(
+                "import unittest\n\n\n"
+                "class T(unittest.TestCase):\n"
+                "    def test_a(self) -> None:\n"
+                "        with self.assertRaisesRegex(ValueError, 'x'):\n"
+                "            int('x')\n"
+                "        self.assertGreater(2, 1)\n"
+                "        self.assertIsNotNone(1)\n"
+                "        self.m.assert_awaited_once()\n",
+                encoding="utf-8",
+            )
+            ctx = build_project_context(scan_project(root), load_config(root))
+            test_fn = ctx.all_modules_by_path["tests/test_app.py"].functions[0]
+            self.assertEqual(test_fn.assertion_count, 4)
+
 if __name__ == "__main__":
     unittest.main()

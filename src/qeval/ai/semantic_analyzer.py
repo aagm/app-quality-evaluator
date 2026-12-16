@@ -1,4 +1,4 @@
-"""Optional Gemini-powered semantic analyzer for `OVER-AI` architectural review."""
+"""Optional LLM semantic analyzer (Gemini or Claude) for `OVER-AI` architectural review."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import os
 import re
 from typing import Any
 
-from qeval.config import normalize_ai_model
+from qeval.config import resolve_ai_settings
 from qeval.evaluators.base import build_ignore_lookup
 from qeval.models import Finding, PillarRawResult, Severity
 from qeval.parsers.base import ProjectContext
@@ -16,7 +16,7 @@ JSON_ARRAY_RE = re.compile(r"\[.*\]", re.DOTALL)
 
 
 class AIAnalyzerError(RuntimeError):
-    """Raised when `--ai` is requested but the Gemini client or response fails."""
+    """Raised when `--ai` is requested but the Gemini/Claude client or response fails."""
 
 
 def _collect_suspicious_abstractions(context: ProjectContext) -> list[dict[str, Any]]:
@@ -87,7 +87,7 @@ def build_semantic_summary_payload(
 
 
 def _build_prompt(payload: dict[str, Any]) -> str:
-    """Create the prompt asking Gemini to return JSON findings for semantic over-engineering."""
+    """Create the prompt asking the model to return JSON findings for semantic over-engineering."""
     serialized = json.dumps(payload, indent=2, ensure_ascii=False)
     return (
         "Eres un arquitecto de software pragmático realizando una auditoría de sobre-ingeniería "
@@ -102,7 +102,7 @@ def _build_prompt(payload: dict[str, Any]) -> str:
 
 
 def _parse_ai_findings(raw_text: str) -> list[Finding]:
-    """Parse Gemini JSON output into validated `Finding` objects."""
+    """Parse the model's JSON output into validated `Finding` objects."""
     match = JSON_ARRAY_RE.search(raw_text.strip())
     if not match:
         return []
@@ -154,11 +154,36 @@ def _create_default_genai_client() -> Any:
     return genai.Client()
 
 
-class AISemanticAnalyzer:
-    """Optional semantic analyzer using the `google-genai` Interactions API."""
+def _gemini_complete(client: Any, model: str, prompt: str) -> str:
+    """Ask Gemini (`google-genai` Interactions API) and return its raw text answer."""
+    active_client = client if client is not None else _create_default_genai_client()
+    try:
+        interaction = active_client.interactions.create(model=model, input=prompt)
+    except Exception as exc:  # noqa: BLE001
+        raise AIAnalyzerError(f"Error consultando Gemini ({model}): {exc}") from exc
+    return getattr(interaction, "output_text", None) or ""
 
-    def __init__(self, model: str) -> None:
-        self.model, self.deprecation_notice = normalize_ai_model(model)
+
+def _claude_complete(client: Any, model: str, prompt: str) -> str:
+    """Ask Claude (Anthropic SDK, JSON-schema output) and return the findings as a JSON array."""
+    from qeval.ai.claude_backend import ClaudeBackendError, claude_complete, create_default_client
+
+    try:
+        active_client = client if client is not None else create_default_client()
+        return claude_complete(active_client, model, prompt)
+    except ClaudeBackendError as exc:
+        raise AIAnalyzerError(f"Error consultando Claude ({model}): {exc}") from exc
+
+
+PROVIDER_BACKENDS = {"gemini": _gemini_complete, "claude": _claude_complete}
+PROVIDER_LABELS = {"gemini": "Gemini", "claude": "Claude"}
+
+
+class AISemanticAnalyzer:
+    """Optional semantic analyzer backed by Gemini (`google-genai`) or Claude (`anthropic`)."""
+
+    def __init__(self, model: str, provider: str = "gemini") -> None:
+        self.provider, self.model, self.deprecation_notice = resolve_ai_settings(provider, model)
 
     def analyze(
         self,
@@ -167,15 +192,9 @@ class AISemanticAnalyzer:
         client: Any | None = None,
     ) -> list[Finding]:
         """Run semantic analysis over compact structural summaries and return `OVER-AI` findings."""
-        active_client = client if client is not None else _create_default_genai_client()
         prompt = _build_prompt(build_semantic_summary_payload(context, raw_results))
-
-        try:
-            interaction = active_client.interactions.create(model=self.model, input=prompt)
-        except Exception as exc:  # noqa: BLE001
-            raise AIAnalyzerError(f"Error consultando Gemini ({self.model}): {exc}") from exc
-
-        findings = _parse_ai_findings(getattr(interaction, "output_text", None) or "")
+        raw_text = PROVIDER_BACKENDS[self.provider](client, self.model, prompt)
+        findings = _parse_ai_findings(raw_text)
         ignore_lookup = build_ignore_lookup(context)
         return [
             f

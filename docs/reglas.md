@@ -41,7 +41,7 @@ Lista completa con fórmula y ejemplos: `qeval rules` y `qeval explain <RULE_ID>
 - **`OVER-001`**: Abstracciones huérfanas / especulativas (`ABC`, `Protocol`, `interface`, `trait` de Rust o `interface` de Go con 0 o 1 única implementación en aplicaciones).
 - **`OVER-002`**: Capas *Pass-Through* (*Middle-Man* con $\ge 80\%$ de delegación trivial) o árboles de herencia profunda (`> 3`).
 - **`OVER-003`**: Fragmentación excesiva en micro-archivos boilerplate o sobrecarga de dependencias por KLOC.
-- **`OVER-AI`**: Auditoría semántica opcional con Gemini (`gemini-4-hydrogen` por defecto) sobre sobre-ingeniería y desviaciones arquitectónicas.
+- **`OVER-AI`**: Auditoría semántica opcional con Gemini (`gemini-4-hydrogen` por defecto) o Claude (`claude-opus-5-5` por defecto) sobre sobre-ingeniería y desviaciones arquitectónicas.
 
 ### Cobertura y tests
 

@@ -13,7 +13,9 @@ from qeval.check import configure_check_subparser, handle_check_command
 from qeval.ai.semantic_analyzer import AIAnalyzerError
 from qeval.config import (
     ConfigError,
+    AI_PROVIDERS,
     DEFAULT_AI_MODEL,
+    DEFAULT_CLAUDE_MODEL,
     VALID_PILLARS,
     generate_default_config_toml,
 )
@@ -47,8 +49,15 @@ def _configure_scan_subparser(subparsers: argparse._SubParsersAction[argparse.Ar
     scan_cmd.add_argument("--fail-under", type=float, default=None, help="Score mínimo para exit code 0")
     scan_cmd.add_argument("--coverage-file", type=Path, default=None, help="Ruta explícita a coverage.xml o lcov.info")
     scan_cmd.add_argument("--run-tests", action="store_true", help="Ejecuta la suite de tests para medir cobertura")
-    scan_cmd.add_argument("--ai", action="store_true", help="Activa análisis semántico opcional con Gemini")
-    scan_cmd.add_argument("--ai-model", default=None, help=f"Modelo Gemini (default: {DEFAULT_AI_MODEL})")
+    scan_cmd.add_argument("--ai", action="store_true", help="Activa el análisis semántico opcional (Gemini o Claude)")
+    scan_cmd.add_argument(
+        "--ai-provider", choices=AI_PROVIDERS, default=None, help="Proveedor de IA para --ai (default: gemini o el de [ai] provider)"
+    )
+    scan_cmd.add_argument(
+        "--ai-model",
+        default=None,
+        help=f"Modelo para --ai (default: {DEFAULT_AI_MODEL} con Gemini, {DEFAULT_CLAUDE_MODEL} con Claude; un modelo claude-* selecciona Claude)",
+    )
     scan_cmd.add_argument(
         "--live-vulns",
         action="store_true",
@@ -117,6 +126,7 @@ def _handle_scan(args: argparse.Namespace) -> int:
             run_tests=args.run_tests,
             enable_ai=args.ai,
             ai_model=args.ai_model,
+            ai_provider=args.ai_provider,
             strict_tools=args.strict_tools,
             live_vulns=args.live_vulns,
         )
