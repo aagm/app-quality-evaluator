@@ -328,7 +328,7 @@ $$H(X) = -\sum_{i} p(x_i) \log_2 p(x_i)$$
 
   Si longitud $\ge 16$ y $H(X) > 3.8$ (y no es un placeholder evidente como `changeme`, `your_api_key_here`, `example`, o variable de entorno), se reporta como posible secreto.
   3. **Exposición de archivos sensibles:** Detecta si archivos como `.env`, `*.pem`, `*.key`, `credentials.json` existen en el árbol sin estar listados en `.gitignore`.
-- **Severidad:** `CRITICAL` para firmas confirmadas o claves privadas; `HIGH` para asignaciones de alta entropía; `CRITICAL` para `.env` no ignorado. (Soporta supresión explícita con comentario `# qeval:ignore SEC-001`).
+- **Severidad:** `CRITICAL` para firmas confirmadas o claves privadas; `HIGH` para asignaciones de alta entropía; `CRITICAL` para `.env` no ignorado; `LOW` para una URL con credenciales hacia un servidor local o interno (`localhost`, `127.*`, `host.docker.internal`, nombre sin dominio) en un archivo de entorno de pruebas (`.env.test*`, `.env.testing*`, `.env.ci*`, `.env.e2e*`). Los literales con espacios que acaban en puntuación (mensajes) no cuentan como asignación de alta entropía. (Soporta supresión explícita con comentario `# qeval:ignore SEC-001`).
 
 #### `SEC-002` — Patrones de Inyección y Ejecución Peligrosa (SAST + Taint Tracking)
 - **Definición:** Análisis basado en AST (Python) con **taint tracking intra-procedural** y patrones contextuales (JS/TS y genérico) para detectar sumideros peligrosos (*dangerous sinks*):

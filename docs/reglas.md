@@ -57,7 +57,7 @@ Lista completa con fórmula y ejemplos: `qeval rules` y `qeval explain <RULE_ID>
 
 ### Seguridad
 
-- **`SEC-001`**: Secretos literales (AWS, GCP/Gemini, GitHub, Stripe, JWT, Private Keys), entropía Shannon (`> 3.8`) o `.env`/`.pem` no ignorados.
+- **`SEC-001`**: Secretos literales (AWS, GCP/Gemini, GitHub, Stripe, JWT, Private Keys), entropía Shannon (`> 3.8`) o `.env`/`.pem` no ignorados. Una URL con credenciales hacia un servidor local o interno (`localhost`, `127.*`, `host.docker.internal` o un servicio de Docker sin dominio, como `database`) en un `.env.test*`, `.env.testing*`, `.env.ci*` o `.env.e2e*` es `LOW`: es la base de datos de los tests. Un texto con espacios que acaba en puntuación (`'Enter your old password.'`) es un mensaje y no cuenta como secreto; una frase de contraseña sin puntuación final, sí.
 - **`SEC-002`**: SAST con taint tracking intraprocedimental (SQLi en variables intermedias, `subprocess shell=True`), XXE (`xml.etree.ElementTree.fromstring`/`parse`), Zip/Tar Slip (`extractall` sin `filter=`), `eval`/`exec`, `os.system`, deserialización `pickle`/`yaml.load` sin `SafeLoader`, y XSS (`innerHTML` / `dangerouslySetInnerHTML`).
 - **`SEC-003`**: Criptografía débil (`md5`/`sha1`), aleatoriedad no criptográfica (`random`/`Math.random`) en tokens o TLS deshabilitado (`verify=False`).
 - **`SEC-004`**: `DEBUG = True`, CORS permisivo (`*`), `assert` en código de producción o dependencias sin versión fijada en manifiestos.

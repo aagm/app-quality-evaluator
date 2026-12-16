@@ -261,7 +261,7 @@ RULES_CATALOG: dict[str, RuleSpec] = {
         pillar="security",
         default_severity=Severity.CRITICAL,
         title="Secreto o credencial expuesta",
-        description="Detecta claves API, llaves privadas, tokens de alta entropía Shannon y archivos `.env`/`.pem` no ignorados.",
+        description="Detecta claves API, llaves privadas, tokens de alta entropía Shannon y archivos `.env`/`.pem` no ignorados. Una URL con credenciales hacia un servidor local o interno (`localhost`, `127.*`, un servicio de Docker sin dominio) en un `.env.test*`/`.env.ci` es LOW; un texto con espacios que acaba en puntuación es un mensaje, no un secreto.",
         formula="Firmas regex conocidas + H(X) > 3.8 para literales >= 16 caracteres en variables sensibles",
         bad_example='AWS_KEY = "AKIA..." hardcodeado o archivo `.env` fuera de `.gitignore`.',
         good_example='AWS_KEY = os.environ["AWS_KEY"] y `.env` incluido en `.gitignore`.',

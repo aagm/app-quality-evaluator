@@ -35,6 +35,12 @@ SECRET_ASSIGN_RE = re.compile(
     re.IGNORECASE,
 )
 SAFE_SECRET_HINTS = ("changeme", "example", "placeholder", "your_", "dummy", "sample", "xxxx", "<")
+# Prose, not a key: spaces and closing punctuation ("Enter your old password."). A bare passphrase
+# ("correct horse battery staple") has no closing punctuation and is still reported.
+SENTENCE_RE = re.compile(r"\S\s+\S.*[.!?:…]\s*$", re.DOTALL)
+# Environment files committed on purpose for automated tests (`.env.test`, `.env.test.containers`, `.env.ci`).
+TEST_ENV_FILE_RE = re.compile(r"^\.env\.(?:test|testing|ci|e2e)(?:\..+)?$", re.IGNORECASE)
+LOCAL_HOSTS: frozenset[str] = frozenset({"localhost", "127.0.0.1", "0.0.0.0", "host.docker.internal"})
 SENSITIVE_RANDOM_LINE_RE = re.compile(r"\b(?:token|secret|password|passwd|session|nonce|otp|api_key)\b", re.IGNORECASE)
 
 JS_XSS_RE = re.compile(r"dangerouslySetInnerHTML|\.innerHTML\s*=|\bdocument\.write\s*\(")
@@ -91,6 +97,29 @@ def _is_placeholder_url(matched_url: str) -> bool:
     return any(hint in lowered for hint in SAFE_SECRET_HINTS)
 
 
+def _is_local_host(host: str) -> bool:
+    """Loopback, Docker host alias, or a single-label name (a docker-compose service such as `database`)."""
+    host = host.lower().rstrip(".")
+    return host in LOCAL_HOSTS or host.startswith("127.") or "." not in host
+
+
+def _test_env_url_finding(scanned: ScannedFile, idx: int, matched_url: str) -> Finding | None:
+    """LOW instead of CRITICAL for a local test database URL in a committed test env file."""
+    if not TEST_ENV_FILE_RE.match(Path(scanned.rel_path).name):
+        return None
+    host = matched_url.rsplit("@", 1)[-1]
+    if not _is_local_host(host):
+        return None
+    return _sec_finding(
+        "SEC-001",
+        Severity.LOW,
+        "Credencial de un entorno de pruebas local (Credentialed URL)",
+        f"URL con credenciales hacia un servidor local o interno (`{host}`) en el archivo de pruebas "
+        f"'{scanned.rel_path}:{idx}'. No da acceso a nada fuera de la máquina o la red de pruebas.",
+        (scanned.rel_path, idx),
+    )
+
+
 def _match_line_secret(scanned: ScannedFile, idx: int, line: str) -> Finding | None:
     """Check one line for known secret signatures or high-entropy credential literals."""
     for label, pattern, sev in SECRET_SIGNATURES:
@@ -98,6 +127,8 @@ def _match_line_secret(scanned: ScannedFile, idx: int, line: str) -> Finding | N
         if sig_match:
             if label == "Credentialed URL" and _is_placeholder_url(sig_match.group(0)):
                 continue
+            if label == "Credentialed URL" and (local := _test_env_url_finding(scanned, idx, sig_match.group(0))):
+                return local
             return _sec_finding(
                 "SEC-001",
                 sev,
@@ -110,7 +141,7 @@ def _match_line_secret(scanned: ScannedFile, idx: int, line: str) -> Finding | N
     if not assign_match:
         return None
     candidate = assign_match.group(1)
-    if any(hint in candidate.lower() for hint in SAFE_SECRET_HINTS):
+    if any(hint in candidate.lower() for hint in SAFE_SECRET_HINTS) or SENTENCE_RE.search(candidate):
         return None
     entropy = shannon_entropy(candidate)
     if entropy <= 3.8:
