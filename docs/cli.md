@@ -45,7 +45,7 @@ uv run qeval scan . --ai --ai-model claude-sonnet-5-5   # un modelo claude-* ya 
 | `--pillars` | `-p` | todos | Lista separada por comas (`maintainability,complexity,tests,security`) |
 | `--fail-under` | — | `65.0` | Score global mínimo para superar el Quality Gate |
 | `--coverage-file` | — | auto | Ruta explícita a `coverage.xml`, `lcov.info` o `coverage.json` |
-| `--run-tests` | — | `False` | Ejecuta el runner (`uv run pytest`, `pytest` o `npm test`) para generar cobertura |
+| `--run-tests` | — | `False` | Ejecuta el runner (`uv run pytest`, `pytest`, `npm test` o `[tests] command`) para generar cobertura; se detiene pasados `[tests] timeout_seconds` (600 s) |
 | `--ai` | — | `False` | Activa el análisis semántico opcional (Gemini o Claude) |
 | `--ai-provider` | — | `gemini` | Proveedor para `--ai`: `gemini` o `claude` (también `[ai] provider`) |
 | `--ai-model` | — | `gemini-4-hydrogen` / `claude-opus-5-5` | Modelo para `--ai`, por defecto el del proveedor. Un modelo `claude-*` selecciona Claude; los modelos Gemini legacy se actualizan automáticamente |
@@ -67,6 +67,10 @@ uv run qeval rules --pillar complexity --format json
 # Explicar la fórmula y ejemplos Bad/Good de una regla concreta
 uv run qeval explain OVER-001
 ```
+
+## Progreso
+
+En una terminal interactiva, `scan` y `check` escriben en stderr una línea por etapa (`· Evaluando complexity…`, `· Ejecutando tests: …`), para que un proyecto grande no parezca colgado. Si stderr no es una terminal (CI, tuberías, `--hook`), no se escribe nada y la salida queda igual que antes.
 
 ## Códigos de Salida (CI/CD)
 

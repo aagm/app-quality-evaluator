@@ -271,7 +271,7 @@ Evalúa no solo cuánto código está cubierto, sino si los tests realmente veri
 #### `TEST-001` — Cobertura de Línea y Rama (Ingesta y Ejecución)
 - **Definición:**
   - **Modo Pasivo (por defecto):** Busca automáticamente reportes estándar en el repositorio (`coverage.xml` / Cobertura, `.coverage`, `coverage.json`, `lcov.info`, `coverage/coverage-summary.json`).
-  - **Modo Activo (`--run-tests`):** Ejecuta el runner detectado (`pytest --cov` o `vitest/jest --coverage`) en un subproceso controlado para generar métricas frescas antes de evaluar.
+  - **Modo Activo (`--run-tests`):** Ejecuta el runner detectado (`pytest --cov` o `vitest/jest --coverage`) en un subproceso controlado para generar métricas frescas antes de evaluar. El subproceso no recibe stdin, se ejecuta con `CI=1` y se detiene (con todo su grupo de procesos) pasados `[tests] timeout_seconds` (600 s por defecto); `[tests] command` sustituye al runner detectado. Un *timeout* se trata como tests no ejecutados (en `qeval check`, sin `TEST-008`).
 - **Umbrales:**
   - Cobertura de líneas saludable: $\ge 80\%$
   - `MEDIUM`: $50\% \le \text{Cobertura} < 80\%$
@@ -526,6 +526,10 @@ max_inheritance_depth = 3
 min_line_coverage = 75.0
 min_test_to_code_ratio = 0.5
 coverage_paths = ["coverage.xml", "coverage/lcov.info"]
+
+[tests]                        # runner de --run-tests
+# command = ["pnpm", "--filter", "api", "test", "--", "--coverage"]   # por defecto se detecta
+timeout_seconds = 600
 
 [ai]
 enabled = false

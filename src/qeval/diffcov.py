@@ -11,6 +11,7 @@ from qeval.config import QEvalConfig
 from qeval.delta import run_git
 from qeval.evaluators.coverage_parsers import (
     CoverageReportData,
+    TestRunnerTimeoutError,
     TestRunnerUnavailableError,
     ToolExecutionError,
     load_coverage_report,
@@ -326,8 +327,8 @@ def evaluate_change_coverage(
     gate = config.quality_gate
     if run_tests:
         try:
-            run_project_tests(target)
-        except TestRunnerUnavailableError as exc:
+            run_project_tests(target, config.test_run.command, config.test_run.timeout_seconds)
+        except (TestRunnerUnavailableError, TestRunnerTimeoutError) as exc:
             return DiffCoverage("no-report", gate.min_diff_coverage, note=f"no se pudieron ejecutar los tests: {exc}"), []
         except ToolExecutionError as exc:
             return DiffCoverage("tests-failed", gate.min_diff_coverage, note="la suite de tests falla."), [failing_tests_finding(exc)]

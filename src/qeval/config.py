@@ -74,6 +74,19 @@ class TestsThresholds:
     )
 
 
+DEFAULT_TEST_TIMEOUT_SECONDS = 600
+
+
+@dataclass
+class TestRunConfig:
+    """How `--run-tests` runs the project's tests: `[tests]` section."""
+
+    __test__ = False  # not a pytest test class despite the name
+
+    command: list[str] | None = None  # None: detect (uv/pytest or `npm test`)
+    timeout_seconds: int = DEFAULT_TEST_TIMEOUT_SECONDS
+
+
 @dataclass
 class QualityGateConfig:
     """Pass/fail quality gate rules."""
@@ -120,6 +133,7 @@ class QEvalConfig:
     complexity: ComplexityThresholds = field(default_factory=ComplexityThresholds)
     tests: TestsThresholds = field(default_factory=TestsThresholds)
     ai: AIConfig = field(default_factory=AIConfig)
+    test_run: TestRunConfig = field(default_factory=TestRunConfig)
 
 
 def normalize_ai_model(model: str) -> tuple[str, str | None]:
@@ -229,6 +243,23 @@ _GATE_FIELDS: dict[str, Any] = {
 }
 
 
+def _apply_test_run(cfg: QEvalConfig, raw: dict[str, Any]) -> None:
+    """Apply the `[tests]` section (`command`, `timeout_seconds`) onto `cfg`."""
+    section = raw.get("tests", {})
+    if "command" in section:
+        command = section["command"]
+        if isinstance(command, str):
+            command = command.split()
+        if not isinstance(command, list) or not command or not all(isinstance(part, str) for part in command):
+            raise ConfigError("`tests.command` debe ser una lista de cadenas no vacía, p. ej. [\"pnpm\", \"--filter\", \"api\", \"test\"].")
+        cfg.test_run.command = list(command)
+    if "timeout_seconds" in section:
+        timeout = section["timeout_seconds"]
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
+            raise ConfigError("`tests.timeout_seconds` debe ser un número positivo de segundos.")
+        cfg.test_run.timeout_seconds = int(timeout)
+
+
 def load_config(root_path: Path, config_path: Path | None = None) -> QEvalConfig:
     """Load configuration from `.qeval.toml` if present, merged with defaults."""
     cfg = QEvalConfig(project_name=root_path.resolve().name or "app")
@@ -246,6 +277,7 @@ def load_config(root_path: Path, config_path: Path | None = None) -> QEvalConfig
 
     _apply_project_and_scan(cfg, raw)
     _apply_weights_and_gate(cfg, raw)
+    _apply_test_run(cfg, raw)
 
     thresholds = raw.get("thresholds", {})
     _apply_section_fields(cfg.maintainability, thresholds.get("maintainability", {}))
@@ -299,6 +331,9 @@ def generate_default_config_toml(root_path: Path, languages: list[str]) -> str:
         "min_line_coverage = 80.0\n"
         "min_test_to_code_ratio = 0.5\n"
         'coverage_paths = ["coverage.xml", "lcov.info", "coverage/lcov.info", "coverage.json"]\n\n'
+        "[tests]\n"
+        '# command = ["pnpm", "--filter", "api", "test", "--", "--coverage"]  # --run-tests (por defecto se detecta)\n'
+        f"timeout_seconds = {DEFAULT_TEST_TIMEOUT_SECONDS}  # --run-tests se detiene pasado este tiempo\n\n"
         "[ai]\n"
         "enabled = false\n"
         'provider = "gemini"  # "gemini" | "claude" (un modelo claude-* también selecciona Claude)\n'

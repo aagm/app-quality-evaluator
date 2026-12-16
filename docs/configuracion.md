@@ -52,6 +52,10 @@ min_line_coverage = 80.0
 min_test_to_code_ratio = 0.5
 coverage_paths = ["coverage.xml", "lcov.info", "coverage/lcov.info", "coverage.json"]
 
+[tests]
+# command = ["pnpm", "--filter", "api", "test", "--", "--coverage"]  # runner de --run-tests (por defecto se detecta)
+timeout_seconds = 600          # --run-tests se detiene (con todos sus subprocesos) pasado este tiempo
+
 [ai]
 enabled = false
 provider = "gemini"            # "gemini" | "claude"
@@ -60,6 +64,8 @@ max_hotspots = 10
 ```
 
 **Análisis semántico con Claude.** Con `provider = "claude"` (o `--ai-provider claude`), `qeval` usa el SDK oficial `anthropic` (`uv sync --extra claude`) y toma las credenciales de `ant auth login` o de `ANTHROPIC_API_KEY`. Pide la respuesta como JSON validado contra un esquema (`output_config.format`) con `effort: "high"`. Para los modelos que lo admiten (Opus 5.5, Opus 5, Sonnet 5.5, Fable 5.1/5.2) activa el *fallback* del servidor (`fallbacks: "default"`): si Claude declina la petición, la API la repite con el modelo alternativo que recomienda Anthropic. Se envía el mismo resumen estructural compacto que con Gemini, nunca el repositorio entero.
+
+**Tests en monorepos (`[tests]`).** `--run-tests` detecta el runner (`uv run pytest`, `pytest` o `npm test -- --coverage`). En un monorepo, `npm test` suele lanzar todas las suites del workspace, e2e incluidas, que pueden quedarse esperando servidores o bases de datos. Usa `command` para ejecutar solo los tests unitarios con cobertura; acepta una lista (`["pnpm", "--filter", "api", "test"]`) o una cadena que se divide por espacios (sin comillas ni tuberías de shell). Los tests se ejecutan sin stdin y con `CI=1` (Vitest y Jest no entran en modo *watch*), y se detienen pasados `timeout_seconds` (600 por defecto). `qeval check` usa el `[tests]` de la base, igual que el resto de la configuración, salvo con `--trust-head-config`.
 
 Para silenciar un falso positivo puntual en la línea actual o en la línea inmediatamente siguiente:
 

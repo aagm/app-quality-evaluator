@@ -26,6 +26,7 @@ from qeval.delta import (
 from qeval.diffcov import evaluate_change_coverage
 from qeval.models import SEVERITY_ORDER, EvaluationReport, Finding, Severity
 from qeval.pipeline import ScanOptions, run_scan_with_context
+from qeval.progress import report as report_progress
 from qeval.scanner import read_ignore_file
 
 SHORT_SEVERITY: dict[Severity, str] = {
@@ -76,18 +77,23 @@ def run_check(
     status, renames = changed_paths(repo, commit, prefix)
 
     with tempfile.TemporaryDirectory(prefix="qeval-base-") as tmp:
+        report_progress(f"Extrayendo la base {base_ref} ({commit[:8]})…")
         export_snapshot(repo, commit, Path(tmp))
         base_root = Path(tmp) / prefix if prefix else Path(tmp)
         base_root.mkdir(parents=True, exist_ok=True)
         config, config_source = _check_config(target, base_root, trust_head_config)
         ignore_root = target if trust_head_config else base_root
         options = {"selected_pillars": selected_pillars, "qevalignore_patterns": read_ignore_file(ignore_root / ".qevalignore")}
+        report_progress("[1/2] Analizando la base")
         base_report, _, base_ctx = run_scan_with_context(base_root, ScanOptions(config=copy.deepcopy(config), **options))
+        report_progress("[2/2] Analizando el árbol de trabajo")
         head_report, _, head_ctx = run_scan_with_context(target, ScanOptions(config=copy.deepcopy(config), **options))
         delta = diff_findings(report_findings(base_report), report_findings(head_report), renames)
         tamper = detect_tampering(base_ctx, head_ctx, status, renames)
 
     cov = coverage or CoverageOptions()
+    if cov.enabled:
+        report_progress("Midiendo la cobertura de las líneas cambiadas…")
     diff_cov, cov_findings = (
         evaluate_change_coverage(target, commit, head_ctx, config, cov.run_tests, cov.report) if cov.enabled else (None, [])
     )

@@ -11,6 +11,7 @@ from qeval.evaluators import create_evaluators
 from qeval.models import EvaluationReport, PillarRawResult
 from qeval.parsers import build_project_context
 from qeval.parsers.base import ProjectContext
+from qeval.progress import report as report_progress
 from qeval.scanner import scan_project
 from qeval.scoring import build_evaluation_report
 
@@ -45,6 +46,7 @@ def _run_optional_ai(
     """Execute optional AI semantic analyzer when enabled."""
     ai_config = context.config.ai
     analyzer = AISemanticAnalyzer(ai_config.model, ai_config.provider)
+    report_progress(f"Revisión semántica con {ai_config.provider} ({ai_config.model})…")
     if analyzer.deprecation_notice:
         warnings.append(analyzer.deprecation_notice)
     try:
@@ -82,12 +84,15 @@ def run_scan_with_context(
     if opts.ai_provider is not None:
         config.ai.provider = opts.ai_provider
 
+    report_progress(f"Buscando archivos en {target_path}…")
     scan_result = scan_project(
         target_path,
         exclude_patterns=config.exclude,
         allowed_languages=config.languages,
         qevalignore_patterns=opts.qevalignore_patterns,
     )
+    n_files = len(scan_result.source_files) + len(scan_result.test_files)
+    report_progress(f"Analizando {n_files} archivos de código y tests…")
     context = build_project_context(scan_result, config)
     evaluators = create_evaluators(
         selected_pillars=opts.selected_pillars,
@@ -98,7 +103,10 @@ def run_scan_with_context(
         osv_fetcher=opts.osv_fetcher,
         osv_cache_path=opts.osv_cache_path,
     )
-    raw_results = {name: evaluator.evaluate(context) for name, evaluator in evaluators.items()}
+    raw_results: dict[str, PillarRawResult] = {}
+    for name, evaluator in evaluators.items():
+        report_progress(f"Evaluando {name}…")
+        raw_results[name] = evaluator.evaluate(context)
 
     if config.ai.enabled and "complexity" in raw_results:
         _run_optional_ai(context, raw_results, opts, warnings)

@@ -21,6 +21,7 @@ from qeval.config import (
 )
 from qeval.evaluators import RULES_CATALOG, ToolExecutionError
 from qeval.pipeline import ScanOptions, run_scan_pipeline, run_scan_with_context
+from qeval.progress import set_reporter
 from qeval.reporters import get_reporter
 from qeval.scanner import scan_project
 
@@ -241,6 +242,16 @@ def _handle_explain(args: argparse.Namespace) -> int:
     return 0
 
 
+def _stderr_is_terminal() -> bool:
+    """Progress goes to an interactive stderr only: never into pipes, files or hook output."""
+    return sys.stderr is not None and sys.stderr.isatty()
+
+
+def _print_progress(message: str) -> None:
+    """Print one progress line to stderr."""
+    print(f"· {message}", file=sys.stderr, flush=True)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Primary CLI entrypoint for `qeval`."""
     parser = _build_parser()
@@ -250,6 +261,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         code = exc.code if isinstance(exc.code, int) else 2
         return 0 if code == 0 else 2
 
+    show_progress = args.command in ("scan", "check") and _stderr_is_terminal()
+    set_reporter(_print_progress if show_progress else None)
     handlers = {
         "scan": _handle_scan,
         "init": _handle_init,

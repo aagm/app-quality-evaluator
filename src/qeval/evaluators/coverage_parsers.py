@@ -4,11 +4,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import json
+import os
 from pathlib import Path
+import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
+
+from qeval.config import DEFAULT_TEST_TIMEOUT_SECONDS
+from qeval.progress import report as report_progress
 
 
 class ToolExecutionError(RuntimeError):
@@ -17,6 +23,12 @@ class ToolExecutionError(RuntimeError):
 
 class TestRunnerUnavailableError(ToolExecutionError):
     """Raised when no usable test runner (or its coverage plugin) is available: an environment problem."""
+
+    __test__ = False  # not a pytest test class despite the name
+
+
+class TestRunnerTimeoutError(ToolExecutionError):
+    """Raised when the test suite does not finish within `tests.timeout_seconds`."""
 
     __test__ = False  # not a pytest test class despite the name
 
@@ -374,12 +386,50 @@ def _failure_summary(output: str) -> str:
     return output[-300:]
 
 
-def run_project_tests(root_path: Path) -> None:
-    """Invoke the project's test runner with coverage generation enabled."""
-    cmd = _resolve_test_command(root_path)
-    proc = subprocess.run(cmd, cwd=root_path, capture_output=True, text=True, check=False)
-    if proc.returncode != 0:
-        output = (proc.stderr or proc.stdout or "").strip()
+def _kill_process_group(proc: subprocess.Popen[str]) -> None:
+    """Kill the runner and every child it spawned (npm/pnpm start whole process trees)."""
+    try:
+        if os.name == "posix":
+            os.killpg(proc.pid, signal.SIGKILL)
+        else:
+            proc.kill()
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def _run_with_timeout(cmd: list[str], root_path: Path, timeout: int) -> tuple[int, str]:
+    """Run `cmd` non-interactively; return `(returncode, output)` or raise on timeout."""
+    env = {**os.environ, "CI": os.environ.get("CI", "1")}  # CI=1: vitest/jest never enter watch mode
+    proc = subprocess.Popen(
+        cmd, cwd=root_path, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=True, env=env, start_new_session=(os.name == "posix"),
+    )
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill_process_group(proc)
+        proc.communicate()
+        raise TestRunnerTimeoutError(
+            f"Los tests (`{shlex.join(cmd)}`) no terminaron en {timeout} s y se detuvieron. "
+            "Ajusta `[tests] timeout_seconds` o define `[tests] command` en `.qeval.toml` "
+            "con solo los tests unitarios (sin e2e ni servicios externos)."
+        ) from None
+    return proc.returncode, (stderr or stdout or "").strip()
+
+
+def run_project_tests(
+    root_path: Path,
+    command: list[str] | None = None,
+    timeout: int = DEFAULT_TEST_TIMEOUT_SECONDS,
+) -> None:
+    """Invoke the project's test runner with coverage generation enabled, within `timeout` seconds."""
+    cmd = list(command) if command else _resolve_test_command(root_path)
+    report_progress(f"Ejecutando tests: `{shlex.join(cmd)}` (límite {timeout} s)…")
+    try:
+        returncode, output = _run_with_timeout(cmd, root_path, timeout)
+    except FileNotFoundError as exc:
+        raise TestRunnerUnavailableError(f"No se encontró el runner de tests `{cmd[0]}`.") from exc
+    if returncode != 0:
         if "unrecognized arguments: --cov" in output or "No module named pytest" in output:
             raise TestRunnerUnavailableError("pytest o pytest-cov no están instalados en el entorno del proyecto.")
-        raise ToolExecutionError(f"El runner de tests falló (código {proc.returncode}): {_failure_summary(output)}")
+        raise ToolExecutionError(f"El runner de tests falló (código {returncode}): {_failure_summary(output)}")

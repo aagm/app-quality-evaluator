@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 import re
 
+from qeval.config import TestRunConfig
 from qeval.evaluators.agent_rules import evaluate_mocked_subjects
 from qeval.evaluators.base import BaseEvaluator, clamp_metric_score
 from qeval.evaluators.coverage_parsers import (
@@ -18,14 +20,59 @@ from qeval.models import Finding, MetricValue, PillarRawResult, Severity
 from qeval.parsers.base import ParsedFunction, ParsedModule, ProjectContext
 
 
-def _is_module_tested(mod: ParsedModule, test_stems: set[str], test_contents: list[str]) -> bool:
+_WORD_RE = re.compile(r"\w+")
+_PLAIN_WORD_RE = re.compile(r"\w+\Z")
+_WORD_CHAR_RE = re.compile(r"\w")
+
+
+@dataclass
+class _TestCorpus:
+    """Test file names and contents, indexed once so each module lookup is cheap."""
+
+    stems: set[str]
+    words: set[str]
+    joined: str
+
+    @classmethod
+    def build(cls, test_modules: list[ParsedModule]) -> "_TestCorpus":
+        """Index test stems and the words of every test file."""
+        contents = [t.file.content for t in test_modules]
+        words: set[str] = set()
+        for content in contents:
+            words.update(_WORD_RE.findall(content))
+        return cls(
+            stems={Path(t.rel_path).stem.lower() for t in test_modules},
+            words=words,
+            joined="\n".join(contents),
+        )
+
+
+def _is_module_tested(mod: ParsedModule, corpus: _TestCorpus) -> bool:
     """Return True if a source module matches a test filename convention or is referenced in tests."""
     stem = Path(mod.rel_path).stem.lower()
     candidates = {f"test_{stem}", f"{stem}_test", f"{stem}.test", f"{stem}.spec"}
-    if test_stems & candidates:
+    if corpus.stems & candidates:
         return True
-    pattern = re.compile(rf"\b{re.escape(stem)}\b")
-    return any(pattern.search(content) for content in test_contents)
+    if _PLAIN_WORD_RE.match(stem):
+        return stem in corpus.words  # same result as searching `\bstem\b` in every test file
+    return _contains_bounded(corpus.joined, stem)
+
+
+def _is_boundary(text: str, pos: int) -> bool:
+    """Same rule as regex `\\b`: a word character on exactly one side of `pos`."""
+    before = pos > 0 and _WORD_CHAR_RE.match(text, pos - 1) is not None
+    after = pos < len(text) and _WORD_CHAR_RE.match(text, pos) is not None
+    return before != after
+
+
+def _contains_bounded(text: str, needle: str) -> bool:
+    """Equivalent to `re.search(rf"\\b{re.escape(needle)}\\b", text)`, using fast substring search."""
+    start = text.find(needle)
+    while start != -1:
+        if _is_boundary(text, start) and _is_boundary(text, start + len(needle)):
+            return True
+        start = text.find(needle, start + 1)
+    return False
 
 
 def _compute_module_test_mapping(
@@ -38,9 +85,8 @@ def _compute_module_test_mapping(
         return 100.0 if test_modules else 0.0
     if not test_modules:
         return 0.0
-    test_stems = {Path(t.rel_path).stem.lower() for t in test_modules}
-    test_contents = [t.file.content for t in test_modules]
-    covered = sum(1 for mod in eligible if _is_module_tested(mod, test_stems, test_contents))
+    corpus = _TestCorpus.build(test_modules)
+    covered = sum(1 for mod in eligible if _is_module_tested(mod, corpus))
     return (covered / len(eligible)) * 100.0
 
 
@@ -78,7 +124,7 @@ class TestCoverageEvaluator(BaseEvaluator):
 
         findings: list[Finding] = []
         if self.run_tests:
-            err_finding = self._try_run_tests(context.root_path)
+            err_finding = self._try_run_tests(context.root_path, context.config.test_run)
             if err_finding is not None:
                 findings.append(err_finding)
 
@@ -113,10 +159,10 @@ class TestCoverageEvaluator(BaseEvaluator):
             coverage_mode=coverage_mode,
         )
 
-    def _try_run_tests(self, root_path: Path) -> Finding | None:
+    def _try_run_tests(self, root_path: Path, test_run: TestRunConfig) -> Finding | None:
         """Run tests on demand and convert runner failures into INFO findings unless strict."""
         try:
-            run_project_tests(root_path)
+            run_project_tests(root_path, test_run.command, test_run.timeout_seconds)
             return None
         except ToolExecutionError as exc:
             if self.strict_tools:
