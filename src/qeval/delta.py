@@ -54,7 +54,7 @@ class GitError(RuntimeError):
 # --- Git plumbing ---------------------------------------------------------------------------
 
 
-def _git(repo: Path, *args: str) -> bytes:
+def run_git(repo: Path, *args: str) -> bytes:
     """Run a git command in `repo` and return stdout bytes."""
     try:
         proc = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, check=False, timeout=120)
@@ -67,23 +67,23 @@ def _git(repo: Path, *args: str) -> bytes:
 
 def repo_toplevel(path: Path) -> Path:
     """Return the root of the git working tree containing `path`."""
-    return Path(_git(path, "rev-parse", "--show-toplevel").decode().strip())
+    return Path(run_git(path, "rev-parse", "--show-toplevel").decode().strip())
 
 
 def resolve_base_commit(repo: Path, ref: str) -> str:
     """Resolve `ref` to a commit; for branches, use the merge base with HEAD (what a PR shows)."""
-    sha = _git(repo, "rev-parse", "--verify", f"{ref}^{{commit}}").decode().strip()
+    sha = run_git(repo, "rev-parse", "--verify", f"{ref}^{{commit}}").decode().strip()
     if ref == "HEAD":
         return sha
     try:
-        return _git(repo, "merge-base", sha, "HEAD").decode().strip()
+        return run_git(repo, "merge-base", sha, "HEAD").decode().strip()
     except GitError:
         return sha
 
 
 def export_snapshot(repo: Path, commit: str, dest: Path) -> None:
     """Extract the tree of `commit` into `dest` via `git archive` (never touches the repository)."""
-    data = _git(repo, "archive", "--format=tar", commit)
+    data = run_git(repo, "archive", "--format=tar", commit)
     with tarfile.open(fileobj=io.BytesIO(data)) as archive:
         try:
             archive.extractall(dest, filter="data")
@@ -111,12 +111,12 @@ def _register_status_line(parts: list[str], prefix: str, status: dict[str, str],
 
 def changed_paths(repo: Path, commit: str, prefix: str) -> tuple[dict[str, str], dict[str, str]]:
     """Return `({path: status}, {old_path: new_path})` between `commit` and the working tree."""
-    raw = _git(repo, "diff", "--name-status", "-M", commit, "--", prefix or ".").decode("utf-8", errors="ignore")
+    raw = run_git(repo, "diff", "--name-status", "-M", commit, "--", prefix or ".").decode("utf-8", errors="ignore")
     status: dict[str, str] = {}
     renames: dict[str, str] = {}
     for line in raw.splitlines():
         _register_status_line(line.split("\t"), prefix, status, renames)
-    untracked = _git(repo, "ls-files", "--others", "--exclude-standard", "--", prefix or ".").decode("utf-8", errors="ignore")
+    untracked = run_git(repo, "ls-files", "--others", "--exclude-standard", "--", prefix or ".").decode("utf-8", errors="ignore")
     for line in untracked.splitlines():
         if rel := _strip_prefix(line.strip(), prefix):
             status.setdefault(rel, "A")
@@ -417,11 +417,13 @@ class CheckResult:
     changed_files: dict[str, str]
     config_source: str
     fail_on: str = "high"
+    coverage: Any = None  # qeval.diffcov.DiffCoverage when measured
+    coverage_findings: list[Finding] = field(default_factory=list)
 
     @property
     def blocking(self) -> list[Finding]:
         """Findings that make the check fail at the configured `--fail-on` level."""
-        candidates = self.tamper + self.delta.new + [head for _, head in self.delta.worsened]
+        candidates = self.tamper + self.coverage_findings + self.delta.new + [head for _, head in self.delta.worsened]
         return [f for f in candidates if _at_or_above(f, self.fail_on)]
 
     @property
@@ -446,5 +448,7 @@ class CheckResult:
             "worsened": [{"before": b.to_dict(), "after": a.to_dict()} for b, a in self.delta.worsened],
             "fixed": [f.to_dict() for f in self.delta.fixed],
             "unchanged_count": self.delta.unchanged,
+            "diff_coverage": self.coverage.to_dict() if self.coverage is not None else None,
+            "coverage_findings": [f.to_dict() for f in self.coverage_findings],
             "blocking_count": len(self.blocking),
         }

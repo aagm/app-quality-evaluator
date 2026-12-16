@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+from dataclasses import dataclass
 import json
 from pathlib import Path
 import sys
@@ -22,6 +23,7 @@ from qeval.delta import (
     report_findings,
     resolve_base_commit,
 )
+from qeval.diffcov import evaluate_change_coverage
 from qeval.models import SEVERITY_ORDER, EvaluationReport, Finding, Severity
 from qeval.pipeline import ScanOptions, run_scan_with_context
 from qeval.scanner import read_ignore_file
@@ -48,12 +50,22 @@ def _check_config(head_root: Path, base_root: Path, trust_head: bool) -> tuple[Q
     return config, source
 
 
+@dataclass
+class CoverageOptions:
+    """How `qeval check` measures the coverage of changed lines."""
+
+    run_tests: bool = False
+    report: Path | None = None
+    enabled: bool = True
+
+
 def run_check(
     target: Path,
     base_ref: str = "HEAD",
     fail_on: str = "high",
     trust_head_config: bool = False,
     selected_pillars: list[str] | None = None,
+    coverage: CoverageOptions | None = None,
 ) -> CheckResult:
     """Scan base and working tree with the same configuration and compute the delta."""
     target = target.resolve()
@@ -75,9 +87,14 @@ def run_check(
         delta = diff_findings(report_findings(base_report), report_findings(head_report), renames)
         tamper = detect_tampering(base_ctx, head_ctx, status, renames)
 
+    cov = coverage or CoverageOptions()
+    diff_cov, cov_findings = (
+        evaluate_change_coverage(target, commit, head_ctx, config, cov.run_tests, cov.report) if cov.enabled else (None, [])
+    )
     return CheckResult(
         base_ref=base_ref, base_commit=commit, base_report=base_report, head_report=head_report,
         delta=delta, tamper=tamper, changed_files=status, config_source=config_source, fail_on=fail_on,
+        coverage=diff_cov, coverage_findings=cov_findings,
     )
 
 
@@ -134,7 +151,10 @@ def render_check_text(result: CheckResult) -> str:
         _score_line(result.base_report, result.head_report),
         f"Archivos cambiados: {len(result.changed_files)}",
     ]
+    if result.coverage is not None:
+        lines.append(result.coverage.summary())
     lines.extend(_section("SEÑALES DE MANIPULACIÓN", result.tamper))
+    lines.extend(_section("COBERTURA DEL CAMBIO", result.coverage_findings))
     lines.extend(_section("HALLAZGOS NUEVOS", result.delta.new))
     if result.delta.worsened:
         lines.extend(["", f"EMPEORADOS ({len(result.delta.worsened)})"])
@@ -167,6 +187,9 @@ def configure_check_subparser(subparsers: Any) -> None:
     cmd.add_argument("-o", "--output", type=Path, default=None, help="Archivo donde guardar el resultado")
     cmd.add_argument("-p", "--pillars", default=None, help="Pilares separados por comas")
     cmd.add_argument("--trust-head-config", action="store_true", help="Usa `.qeval.toml`/`.qevalignore` del árbol de trabajo en vez de la base")
+    cmd.add_argument("--run-tests", action="store_true", help="Ejecuta los tests con cobertura antes de medir las líneas cambiadas")
+    cmd.add_argument("--coverage", type=Path, default=None, help="Reporte de cobertura por línea a usar (coverage.xml, lcov.info, coverage.json, coverage-final.json)")
+    cmd.add_argument("--no-coverage", action="store_true", help="No mide la cobertura de las líneas cambiadas")
     cmd.add_argument("--hook", action="store_true", help="Modo hook Stop de Claude Code: lee JSON por stdin; si falla, escribe en stderr y sale con 2")
 
 
@@ -198,7 +221,7 @@ def handle_check_command(args: argparse.Namespace, selected_pillars: list[str] |
     use_hook_cwd = args.hook and args.path == "." and bool(hook_input.get("cwd"))
     target = Path(hook_input["cwd"]) if use_hook_cwd else Path(args.path)
     try:
-        result = run_check(target, args.base, args.fail_on, args.trust_head_config, selected_pillars)
+        result = run_check(target, args.base, args.fail_on, args.trust_head_config, selected_pillars, _coverage_options(args))
     except (GitError, ConfigError, ValueError) as exc:
         return _report_check_error(exc, args.hook)
     rendered = render_check(result, args.format)
@@ -206,6 +229,16 @@ def handle_check_command(args: argparse.Namespace, selected_pillars: list[str] |
         return _finish_hook(result, rendered)
     _emit(rendered, args.output, sys.stdout)
     return 0 if result.passed else 1
+
+
+def _coverage_options(args: argparse.Namespace) -> CoverageOptions:
+    """Build coverage options from CLI flags (absent flags keep the defaults)."""
+    report = getattr(args, "coverage", None)
+    return CoverageOptions(
+        run_tests=bool(getattr(args, "run_tests", False)),
+        report=report.resolve() if report is not None else None,
+        enabled=not getattr(args, "no_coverage", False),
+    )
 
 
 def _report_check_error(exc: Exception, hook: bool) -> int:

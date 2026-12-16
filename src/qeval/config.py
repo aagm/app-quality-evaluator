@@ -81,6 +81,8 @@ class QualityGateConfig:
     fail_on_any_critical: bool = True
     blocking_rules: list[str] = field(default_factory=lambda: ["AGENT-001", "AGENT-002", "AGENT-003"])
     min_pillar_scores: dict[str, float] = field(default_factory=dict)
+    min_diff_coverage: float = 80.0
+    require_diff_coverage: bool = False
 
 
 @dataclass
@@ -191,18 +193,20 @@ def _apply_weights_and_gate(cfg: QEvalConfig, raw: dict[str, Any]) -> None:
         cfg.weights = updated
 
     gate = raw.get("quality_gate", {})
-    if "fail_under" in gate:
-        cfg.quality_gate.fail_under = float(gate["fail_under"])
-    if "fail_on_critical_security" in gate:
-        cfg.quality_gate.fail_on_critical_security = bool(gate["fail_on_critical_security"])
-    if "fail_on_any_critical" in gate:
-        cfg.quality_gate.fail_on_any_critical = bool(gate["fail_on_any_critical"])
-    if "blocking_rules" in gate:
-        cfg.quality_gate.blocking_rules = [str(rule).upper() for rule in gate["blocking_rules"]]
-    if "min_pillar_scores" in gate:
-        cfg.quality_gate.min_pillar_scores = {
-            str(k): float(v) for k, v in gate["min_pillar_scores"].items()
-        }
+    for key, convert in _GATE_FIELDS.items():
+        if key in gate:
+            setattr(cfg.quality_gate, key, convert(gate[key]))
+
+
+_GATE_FIELDS: dict[str, Any] = {
+    "fail_under": float,
+    "fail_on_critical_security": bool,
+    "fail_on_any_critical": bool,
+    "blocking_rules": lambda rules: [str(rule).upper() for rule in rules],
+    "min_pillar_scores": lambda scores: {str(k): float(v) for k, v in scores.items()},
+    "min_diff_coverage": float,
+    "require_diff_coverage": bool,
+}
 
 
 def load_config(root_path: Path, config_path: Path | None = None) -> QEvalConfig:
@@ -258,6 +262,8 @@ def generate_default_config_toml(root_path: Path, languages: list[str]) -> str:
         "fail_on_critical_security = true\n"
         "fail_on_any_critical = true\n"
         'blocking_rules = ["AGENT-001", "AGENT-002", "AGENT-003"]\n'
+        "min_diff_coverage = 80.0         # qeval check: cobertura mínima de las líneas cambiadas\n"
+        "require_diff_coverage = false    # qeval check: exigir un reporte de cobertura actualizado\n"
         "min_pillar_scores = {}\n\n"
         "[thresholds.maintainability]\n"
         "max_file_sloc = 400\n"

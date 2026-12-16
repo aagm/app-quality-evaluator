@@ -15,6 +15,12 @@ class ToolExecutionError(RuntimeError):
     """Raised when `--run-tests` fails while executing the project test suite."""
 
 
+class TestRunnerUnavailableError(ToolExecutionError):
+    """Raised when no usable test runner (or its coverage plugin) is available: an environment problem."""
+
+    __test__ = False  # not a pytest test class despite the name
+
+
 @dataclass
 class CoverageReportData:
     """Parsed execution coverage percentages from XML, LCOV, or JSON artifacts."""
@@ -24,6 +30,96 @@ class CoverageReportData:
     source_file: str
     file_coverage: dict[str, float] = field(default_factory=dict)
     path: Path | None = None
+    line_hits: dict[str, dict[int, bool]] = field(default_factory=dict)
+    source_dirs: list[str] = field(default_factory=list)
+
+
+LineHits = dict[str, dict[int, bool]]
+
+
+def _record_hit(hits: LineHits, filename: str, line: int, covered: bool) -> None:
+    """Merge one executable line into `hits` (a line is covered if any record executed it)."""
+    lines = hits.setdefault(filename.replace("\\", "/"), {})
+    lines[line] = lines.get(line, False) or covered
+
+
+def _cobertura_line_hits(root: ET.Element) -> tuple[LineHits, list[str]]:
+    """Extract per-line hits from Cobertura `<class><lines><line>` and the `<source>` roots."""
+    hits: LineHits = {}
+    for cls_el in root.iter("class"):
+        filename = cls_el.attrib.get("filename")
+        for line_el in cls_el.iter("line") if filename else ():
+            number, count = line_el.attrib.get("number", ""), line_el.attrib.get("hits", "0")
+            if number.isdigit():
+                _record_hit(hits, filename, int(number), count not in ("0", ""))
+    sources = [el.text.strip() for el in root.iter("source") if el.text and el.text.strip()]
+    return hits, sources
+
+
+def _lcov_da(raw: str) -> tuple[int, bool] | None:
+    """Parse one LCOV `DA:<line>,<count>[,<checksum>]` record."""
+    number, _, rest = raw[3:].partition(",")
+    if not number.strip().isdigit():
+        return None
+    return int(number), rest.split(",")[0].strip() not in ("0", "")
+
+
+def _lcov_line_hits(lines: list[str]) -> LineHits:
+    """Extract per-line hits from LCOV `SF:` / `DA:<line>,<count>` records."""
+    hits: LineHits = {}
+    current = ""
+    for raw in lines:
+        if raw.startswith("SF:"):
+            current = raw[3:].strip()
+            continue
+        record = _lcov_da(raw) if raw.startswith("DA:") and current else None
+        if record is not None:
+            _record_hit(hits, current, *record)
+    return hits
+
+
+def _covpy_file_lines(info: dict[str, object]) -> list[tuple[int, bool]]:
+    """Executed and missing lines of one coverage.py JSON file entry."""
+    executed = [(n, True) for n in info.get("executed_lines") or [] if isinstance(n, int)]
+    missing = [(n, False) for n in info.get("missing_lines") or [] if isinstance(n, int)]
+    return executed + missing
+
+
+def _covpy_line_hits(files: dict[object, object]) -> LineHits:
+    """Extract per-line hits from coverage.py JSON `executed_lines` / `missing_lines`."""
+    hits: LineHits = {}
+    for fname, info in files.items():
+        for number, covered in _covpy_file_lines(info) if isinstance(info, dict) else []:
+            _record_hit(hits, str(fname), number, covered)
+    return hits
+
+
+def _istanbul_line_hits(data: dict[str, object]) -> LineHits:
+    """Extract per-line hits from an Istanbul `coverage-final.json` (statement start lines)."""
+    hits: LineHits = {}
+    for key, info in data.items():
+        if not (isinstance(info, dict) and isinstance(info.get("statementMap"), dict) and isinstance(info.get("s"), dict)):
+            continue
+        filename = str(info.get("path") or key)
+        for stmt_id, loc in info["statementMap"].items():
+            line = loc.get("start", {}).get("line") if isinstance(loc, dict) else None
+            if isinstance(line, int):
+                _record_hit(hits, filename, line, bool(info["s"].get(stmt_id, 0)))
+    return hits
+
+
+def _istanbul_report(data: dict[str, object], path: Path) -> CoverageReportData | None:
+    """Build a report from Istanbul `coverage-final.json` when it carries statement data."""
+    hits = _istanbul_line_hits(data)
+    total = sum(len(lines) for lines in hits.values())
+    if not total:
+        return None
+    covered = sum(sum(lines.values()) for lines in hits.values())
+    file_cov = {name: round(100.0 * sum(lines.values()) / len(lines), 2) for name, lines in hits.items() if lines}
+    return CoverageReportData(
+        line_coverage=round(100.0 * covered / total, 2), branch_coverage=None,
+        source_file=path.name, file_coverage=file_cov, line_hits=hits,
+    )
 
 
 def _extract_cobertura_files(root: ET.Element) -> dict[str, float]:
@@ -59,11 +155,14 @@ def _parse_cobertura_xml(path: Path) -> CoverageReportData | None:
         return None
 
     branch_pct = float(branch_rate) * 100.0 if branch_rate is not None else None
+    line_hits, source_dirs = _cobertura_line_hits(root)
     return CoverageReportData(
         line_coverage=round(line_pct, 2),
         branch_coverage=round(branch_pct, 2) if branch_pct is not None else None,
         source_file=path.name,
         file_coverage=_extract_cobertura_files(root),
+        line_hits=line_hits,
+        source_dirs=source_dirs,
     )
 
 
@@ -123,6 +222,7 @@ def _parse_lcov_info(path: Path) -> CoverageReportData | None:
         branch_coverage=round(branch_pct, 2) if branch_pct is not None else None,
         source_file=path.name,
         file_coverage=file_cov,
+        line_hits=_lcov_line_hits(lines),
     )
 
 
@@ -160,6 +260,21 @@ def _extract_json_file_cov(data: dict[str, object]) -> dict[str, float]:
     return _extract_jest_file_map(data)
 
 
+def _covpy_report(data: dict[str, object], file_cov: dict[str, float], path: Path) -> CoverageReportData | None:
+    """Build a report from coverage.py JSON (`totals` + `files`), or None for other JSON shapes."""
+    totals = data.get("totals")
+    if not (isinstance(totals, dict) and totals.get("percent_covered") is not None):
+        return None
+    files = data.get("files")
+    return CoverageReportData(
+        line_coverage=round(float(totals["percent_covered"]), 2),
+        branch_coverage=None,
+        source_file=path.name,
+        file_coverage=file_cov,
+        line_hits=_covpy_line_hits(files) if isinstance(files, dict) else {},
+    )
+
+
 def _parse_coverage_json(path: Path) -> CoverageReportData | None:
     """Parse coverage.py JSON or Jest/Vitest `coverage-summary.json`."""
     try:
@@ -170,18 +285,13 @@ def _parse_coverage_json(path: Path) -> CoverageReportData | None:
         return None
 
     file_cov = _extract_json_file_cov(data)
-    totals = data.get("totals")
-    if isinstance(totals, dict) and totals.get("percent_covered") is not None:
-        return CoverageReportData(
-            line_coverage=round(float(totals["percent_covered"]), 2),
-            branch_coverage=None,
-            source_file=path.name,
-            file_coverage=file_cov,
-        )
+    covpy = _covpy_report(data, file_cov, path)
+    if covpy is not None:
+        return covpy
 
     total = data.get("total")
     if not (isinstance(total, dict) and isinstance(total.get("lines"), dict)):
-        return None
+        return _istanbul_report(data, path)
     pct = total["lines"].get("pct")
     if pct is None:
         return None
@@ -252,7 +362,16 @@ def _resolve_test_command(root_path: Path) -> list[str]:
         )
     if (root_path / "package.json").exists() and shutil.which("npm"):
         return ["npm", "test", "--", "--coverage"]
-    raise ToolExecutionError("No se detectó un runner de tests compatible para `--run-tests`.")
+    raise TestRunnerUnavailableError("No se detectó un runner de tests compatible para `--run-tests`.")
+
+
+def _failure_summary(output: str) -> str:
+    """Prefer the runner's `FAILED`/`ERROR` lines; fall back to the tail of its output."""
+    failed = [line.strip() for line in output.splitlines() if line.startswith(("FAILED ", "ERROR "))]
+    if failed:
+        extra = f" (+{len(failed) - 5} más)" if len(failed) > 5 else ""
+        return "; ".join(failed[:5]) + extra
+    return output[-300:]
 
 
 def run_project_tests(root_path: Path) -> None:
@@ -260,5 +379,7 @@ def run_project_tests(root_path: Path) -> None:
     cmd = _resolve_test_command(root_path)
     proc = subprocess.run(cmd, cwd=root_path, capture_output=True, text=True, check=False)
     if proc.returncode != 0:
-        snippet = (proc.stderr or proc.stdout or "").strip()[:300]
-        raise ToolExecutionError(f"El runner de tests falló (código {proc.returncode}): {snippet}")
+        output = (proc.stderr or proc.stdout or "").strip()
+        if "unrecognized arguments: --cov" in output or "No module named pytest" in output:
+            raise TestRunnerUnavailableError("pytest o pytest-cov no están instalados en el entorno del proyecto.")
+        raise ToolExecutionError(f"El runner de tests falló (código {proc.returncode}): {_failure_summary(output)}")

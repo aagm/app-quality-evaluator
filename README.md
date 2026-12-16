@@ -64,13 +64,13 @@ uv run qeval scan . --ai
 
 ---
 
-## Los 4 Pilares y Catálogo de Reglas (38 reglas)
+## Los 4 Pilares y Catálogo de Reglas (40 reglas)
 
 | Pilar | Peso por defecto | Reglas | Qué evalúa |
 | :--- | :---: | :--- | :--- |
 | **Mantenibilidad** (`maintainability`) | **25%** | `MAINT-001` .. `MAINT-006`, `AGENT-001` .. `AGENT-005` | Índice de Mantenibilidad, *God Files* (`>400` SLOC) y *Long Functions* (`>50` SLOC), duplicación DRY exacta y estructural Tipo 2, código muerto (`MAINT-005`), tipado/docstrings y **modernización de código/SDKs** (PEP 585/604, `datetime` UTC, Pydantic v2, FastAPI `lifespan`, `google-genai`, JS/TS moderno) |
 | **Complejidad y Arquitectura** (`complexity`) | **30%** | `COMP-001`..`003`, `ARCH-001`..`003`, `OVER-001`..`003`, `OVER-AI` | Complejidad Ciclomática (incluyendo funciones anidadas como rutas/closures), Cognitiva, anidamiento, parámetros, cohesión `LCOM4`, grafo de dependencias (Python, JS/TS, Rust y Go: $C_a$, $C_e$, Inestabilidad $I$), ciclos (Tarjan SCC), violación de fronteras de capa (`domain` -> `api` / personalizadas), módulos Hub, abstracciones huérfanas, capas *pass-through*, herencia profunda y micro-archivos |
-| **Cobertura y Tests** (`tests`) | **20%** | `TEST-001` .. `TEST-006`, `AGENT-006` | Ingesta de `coverage.xml`, `lcov.info` y `coverage.json`/`coverage-summary.json` (global + por archivo), ejecución `--run-tests` (con soporte `uv.lock`), fallback heurístico estático (tope `75.0`), *test smells* (0 aserciones, tautologías, `time.sleep`, `skipped`, abuso de mocks), *Hotspot Coverage* (`CC > 10` con cobertura baja) y **Pirámide de Testing** (`unit`, `integration`, `e2e`, `uat_bdd` / Gherkin `.feature`) |
+| **Cobertura y Tests** (`tests`) | **20%** | `TEST-001` .. `TEST-008`, `AGENT-006` | Ingesta de `coverage.xml`, `lcov.info` y `coverage.json`/`coverage-summary.json` (global + por archivo), ejecución `--run-tests` (con soporte `uv.lock`), fallback heurístico estático (tope `75.0`), *test smells* (0 aserciones, tautologías, `time.sleep`, `skipped`, abuso de mocks), *Hotspot Coverage* (`CC > 10` con cobertura baja) y **Pirámide de Testing** (`unit`, `integration`, `e2e`, `uat_bdd` / Gherkin `.feature`) |
 | **Seguridad** (`security`) | **25%** | `SEC-001` .. `SEC-005` | Secretos por firma + entropía de Shannon + `.env`/`.pem` fuera de `.gitignore`, SAST con taint tracking intraprocedimental (SQLi/`subprocess shell=True`), XXE (`xml.etree.ElementTree`), Zip/Tar Slip (`extractall`), `eval`/`exec`, `pickle`/`yaml.load`, XSS, cripto/TLS débil, `DEBUG`/`CORS`/`assert` en producción y SCA local + **OSV.dev live** (`--live-vulns`) sobre `requirements.txt`, `pyproject.toml`, `uv.lock`, `package.json`, `package-lock.json` y `Cargo.lock` |
 
 ### Detalle rápido de reglas
@@ -88,6 +88,8 @@ uv run qeval scan . --ai
 - **`AGENT-005`**: Stub o implementación pendiente (`raise NotImplementedError` / `...` fuera de clases abstractas y `Protocol`, `throw new Error('not implemented')`, `TODO: implement`).
 - **`AGENT-006`** (`HIGH`, pilar tests): Test que parchea (`mock.patch`, `monkeypatch.setattr`, `patch.object`) el mismo objeto que después invoca: el test se prueba a sí mismo.
 - **`TEST-006`** (`MEDIUM`): Reporte de cobertura no fiable (sin datos por archivo, sin ningún archivo del proyecto o más antiguo que el código). Se descarta y el pilar vuelve al modo estático.
+- **`TEST-007`** (`HIGH`, solo `qeval check`): Cobertura de las **líneas cambiadas** por debajo de `min_diff_coverage` (80% por defecto), con la lista de líneas sin cubrir por archivo. Un reporte anterior a los cambios se marca `MEDIUM` (`HIGH` con `require_diff_coverage = true`).
+- **`TEST-008`** (`HIGH`, solo `qeval check --run-tests`): La suite de tests falla; el mensaje incluye los tests `FAILED`.
 - **`TAMPER-001` .. `TAMPER-005`** (solo `qeval check`): archivos de test borrados, tests debilitados (menos aserciones, tautologías, tests eliminados), `skip`/`xfail` nuevos, supresiones nuevas (`noqa`, `type: ignore`, `eslint-disable`, `qeval:ignore`, `pragma: no cover`...) y cambios en la configuración de calidad (`.qeval.toml`, `.qevalignore`, `[tool.*]` de `pyproject`, configuración de `pytest`/`coverage`/`ruff`/`mypy`/`eslint`/`jest`...).
 - **`COMP-001`**: Complejidad ciclomática McCabe elevada (`> 10` MEDIUM, `> 20` HIGH, `> 35` CRITICAL), desglosando también closures/endpoints anidados (`crear_app.endpoint`).
 - **`COMP-002`**: Complejidad cognitiva (`> 15`), anidamiento profundo (`> 3`) o exceso de parámetros (`> 5`).
@@ -170,8 +172,22 @@ uv run qeval check .
 # Comparar contra la rama principal y fallar también por MEDIUM
 uv run qeval check . --base main --fail-on medium
 
+# Ejecutar los tests con cobertura y exigir que las líneas cambiadas estén cubiertas
+uv run qeval check . --run-tests
+
 # Salida JSON para CI o para otro agente
 uv run qeval check . -f json -o check.json
+```
+
+**Cobertura de las líneas cambiadas (`v0.4.0`).** `qeval check` cruza las líneas añadidas o modificadas (`git diff -U0` contra la base, más los archivos nuevos sin seguimiento) con un reporte de cobertura **por línea**: `coverage.xml` (Cobertura), `lcov.info`, `coverage.json` (coverage.py) o `coverage/coverage-final.json` (Istanbul/Jest/Vitest). Solo cuentan las líneas de código de archivos fuente (no tests, comentarios ni líneas en blanco). Un archivo cambiado que no aparece en el reporte, porque ningún test lo importa, cuenta como no cubierto. Con `--run-tests` ejecuta antes la suite (`pytest --cov --cov-report=xml` o `npm test -- --coverage`), así el reporte siempre es reciente; si la suite falla, el check falla con `TEST-008`. Sin `--run-tests` usa el reporte existente solo si es posterior a los cambios.
+
+```text
+Cobertura de líneas cambiadas: 20.0% (2/10, mínimo 80%) · coverage.xml
+
+COBERTURA DEL CAMBIO (1)
+  [HIGH] TEST-007 shop/pricing.py:7 — Líneas cambiadas sin cubrir por los tests
+         Solo el 20.0% de las 10 líneas cambiadas ejecutables se ejecutan en los tests (mínimo 80%).
+         Sin cubrir: shop/pricing.py:7,13-17; shop/shipping.py:4,6 (no aparece en el reporte).
 ```
 
 | Flag | Por defecto | Descripción |
@@ -179,10 +195,13 @@ uv run qeval check . -f json -o check.json
 | `--base REF` | `HEAD` | Commit, rama o tag de referencia |
 | `--fail-on` | `high` | Severidad mínima que hace fallar (`critical`, `high`, `medium`, `low`, `never`) |
 | `--trust-head-config` | `False` | Usa `.qeval.toml` / `.qevalignore` del árbol de trabajo. Por defecto se usa la configuración **de la base**, así un agente no puede relajar los umbrales para aprobar |
+| `--run-tests` | `False` | Ejecuta los tests con cobertura antes de medir las líneas cambiadas |
+| `--coverage PATH` | autodetección | Reporte de cobertura por línea a usar |
+| `--no-coverage` | `False` | No mide la cobertura de las líneas cambiadas |
 | `--hook` | `False` | Modo *Stop hook* de Claude Code (ver abajo) |
 | `-f`, `-o`, `-p` | | Formato (`terminal`/`json`), archivo de salida y pilares |
 
-Códigos de salida: `0` sin regresiones, `1` regresiones o manipulación al nivel de `--fail-on`, `2` error (no es un repositorio git, ref inexistente...). En `check`, la cobertura y `--ai` se desactivan para que la comparación sea determinista.
+Códigos de salida: `0` sin regresiones, `1` regresiones o manipulación al nivel de `--fail-on`, `2` error (no es un repositorio git, ref inexistente...). La comparación de puntuaciones entre base y árbol de trabajo es estática (sin cobertura global ni `--ai`), para que sea determinista; la cobertura solo se usa para las líneas cambiadas.
 
 #### Integración con Claude Code (*Stop hook*)
 
@@ -192,13 +211,13 @@ Añade a `.claude/settings.json` del proyecto:
 {
   "hooks": {
     "Stop": [
-      { "hooks": [ { "type": "command", "command": "qeval check --hook" } ] }
+      { "hooks": [ { "type": "command", "command": "qeval check --hook", "timeout": 300 } ] }
     ]
   }
 }
 ```
 
-Cuando el agente intenta terminar, `qeval check --hook` lee el JSON del hook por stdin y analiza su `cwd`. Si hay regresiones, sale con código `2` y escribe el informe en stderr: Claude Code lo devuelve al agente, que debe corregirlo. Para no entrar en bucle, si `stop_hook_active` es `true` (el agente ya recibió un bloqueo en este turno) deja terminar. Un problema de entorno (no hay git, ref inválida) nunca bloquea al agente.
+Cuando el agente intenta terminar, `qeval check --hook` lee el JSON del hook por stdin y analiza su `cwd`. Si hay regresiones, sale con código `2` y escribe el informe en stderr: Claude Code lo devuelve al agente, que debe corregirlo. Para no entrar en bucle, si `stop_hook_active` es `true` (el agente ya recibió un bloqueo en este turno) deja terminar. Un problema de entorno (no hay git, ref inválida) nunca bloquea al agente. Si la suite de tests es rápida, usa `qeval check --hook --run-tests` para que el agente tampoco pueda terminar con tests en rojo o con código nuevo sin probar.
 
 ### Otros subcomandos
 
@@ -251,6 +270,8 @@ fail_on_critical_security = true
 min_pillar_scores = {}
 fail_on_any_critical = true                               # v0.4.0
 blocking_rules = ["AGENT-001", "AGENT-002", "AGENT-003"]  # v0.4.0: HIGH+ bloquea el gate
+min_diff_coverage = 80.0                                  # v0.4.0: qeval check, cobertura de líneas cambiadas
+require_diff_coverage = false                             # v0.4.0: exigir reporte reciente (o --run-tests)
 
 [thresholds.maintainability]
 max_file_sloc = 400
@@ -443,7 +464,7 @@ app_qualityevaluator/
 
 ## Tests y Auto-Evaluación
 
-Ejecuta los 44 tests (incluyendo los 17 escenarios de aceptación end-to-end de [SPEC.md](SPEC.md)) con:
+Ejecuta los 49 tests (incluyendo los 18 escenarios de aceptación end-to-end de [SPEC.md](SPEC.md)) con:
 
 ```bash
 uv run pytest -v

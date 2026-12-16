@@ -16,7 +16,9 @@ import time
 import unittest
 from unittest import mock
 
-from qeval.check import handle_check_command, run_check
+from qeval.check import CoverageOptions, handle_check_command, run_check
+from qeval.diffcov import parse_unified_diff
+from qeval.evaluators.coverage_parsers import load_coverage_report
 from qeval.config import load_config
 from qeval.models import Severity
 from qeval.parsers import build_project_context
@@ -393,6 +395,109 @@ class JsTsParserTestCase(unittest.TestCase):
             self.assertTrue(any(c.is_abstract for c in types_mod.classes))
             test_mod = ctx.all_modules_by_path["src/service.test.ts"]
             self.assertEqual(len(test_mod.functions), 1)
+
+
+
+class DiffCoverageParsingTestCase(unittest.TestCase):
+    """Changed-line extraction and per-line hits from every supported report format."""
+
+    def test_parse_unified_diff(self) -> None:
+        diff = (
+            "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -3,0 +4,2 @@\n+x\n+y\n@@ -10 +12 @@\n-old\n+new\n"
+            "diff --git a/gone.py b/gone.py\n--- a/gone.py\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-a\n-b\n"
+            "diff --git a/b.py b/b.py\n--- a/b.py\n+++ b/b.py\n@@ -5,3 +5,0 @@\n-a\n-b\n-c\n"
+        )
+        self.assertEqual(parse_unified_diff(diff), {"a.py": {4, 5, 12}})
+
+    def test_line_hits_from_lcov_coveragepy_and_istanbul(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write(root, "lcov.info", "SF:src/a.ts\nDA:1,1\nDA:2,0\nLF:2\nLH:1\nend_of_record\n")
+            _write(root, "coverage.json", json.dumps({
+                "totals": {"percent_covered": 50.0},
+                "files": {"pkg/a.py": {"executed_lines": [1, 3], "missing_lines": [4], "summary": {"percent_covered": 66.7}}},
+            }))
+            _write(root, "coverage/coverage-final.json", json.dumps({
+                "/abs/src/b.js": {"path": "/abs/src/b.js", "statementMap": {"0": {"start": {"line": 2}}, "1": {"start": {"line": 5}}}, "s": {"0": 3, "1": 0}},
+            }))
+            lcov = load_coverage_report(root, Path("lcov.info"), [])
+            covpy = load_coverage_report(root, Path("coverage.json"), [])
+            istanbul = load_coverage_report(root, Path("coverage/coverage-final.json"), [])
+        self.assertEqual(lcov.line_hits, {"src/a.ts": {1: True, 2: False}})
+        self.assertEqual(covpy.line_hits, {"pkg/a.py": {1: True, 3: True, 4: False}})
+        self.assertEqual(istanbul.line_hits, {"/abs/src/b.js": {2: True, 5: False}})
+        self.assertEqual(istanbul.line_coverage, 50.0)
+
+
+@unittest.skipUnless(shutil.which("git"), "git is required for qeval check")
+class DiffCoverageCheckTestCase(unittest.TestCase):
+    """`qeval check` measures the coverage of the lines an agent changed (TEST-007/TEST-008)."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self._tmp.name)
+        for args in (("init", "-q"), ("config", "user.email", "q@example.invalid"), ("config", "user.name", "q"), ("config", "commit.gpgsign", "false")):
+            _git(self.repo, *args)
+        _write(self.repo, "pyproject.toml", '[project]\nname = "shop"\nversion = "0.1.0"\n\n[tool.pytest.ini_options]\npythonpath = ["."]\n')
+        _write(self.repo, ".gitignore", "coverage.xml\n.coverage\n__pycache__/\n.pytest_cache/\n")
+        _write(self.repo, "shop/__init__.py", "")
+        _write(self.repo, "shop/pricing.py", CLEAN_APP)
+        _write(self.repo, "tests/test_pricing.py", CLEAN_TEST)
+        _git(self.repo, "add", "-A")
+        _git(self.repo, "commit", "-qm", "base")
+        _write(self.repo, "shop/pricing.py", textwrap.dedent(CLEAN_APP) + textwrap.dedent("""
+
+            def apply_coupon(amount: float, code: str) -> float:
+                \"\"\"Apply a coupon code.\"\"\"
+                if code == "HALF":
+                    return amount / 2
+                return amount
+            """))
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_untested_change_fails_and_tested_change_passes(self) -> None:
+        result = run_check(self.repo, coverage=CoverageOptions(run_tests=True))
+        self.assertEqual(result.coverage.status, "ok")
+        self.assertLess(result.coverage.percent, 80.0)
+        finding = next(f for f in result.coverage_findings if f.rule_id == "TEST-007")
+        self.assertEqual(finding.severity, Severity.HIGH)
+        self.assertIn("shop/pricing.py", finding.message)
+        self.assertFalse(result.passed)
+
+        _write(self.repo, "tests/test_coupon.py", """\
+            from shop.pricing import apply_coupon
+
+
+            def test_coupon() -> None:
+                assert apply_coupon(10.0, "HALF") == 5.0
+                assert apply_coupon(10.0, "NONE") == 10.0
+            """)
+        result = run_check(self.repo, coverage=CoverageOptions(run_tests=True))
+        self.assertEqual(result.coverage.percent, 100.0)
+        self.assertTrue(result.passed, [f.rule_id for f in result.blocking])
+
+    def test_failing_suite_is_blocking(self) -> None:
+        _write(self.repo, "tests/test_broken.py", "def test_broken() -> None:\n    assert 1 == 2\n")
+        result = run_check(self.repo, coverage=CoverageOptions(run_tests=True))
+        self.assertEqual(result.coverage.status, "tests-failed")
+        self.assertIn("test_broken", result.coverage_findings[0].message)
+        self.assertFalse(result.passed)
+
+    def test_stale_or_missing_report(self) -> None:
+        result = run_check(self.repo)
+        self.assertEqual(result.coverage.status, "no-report")
+        self.assertEqual(result.coverage_findings, [])
+        _write(self.repo, "coverage.xml", '<?xml version="1.0"?>\n<coverage line-rate="1"><packages><package><classes>'
+               '<class filename="shop/pricing.py" line-rate="1"><lines><line number="4" hits="1"/></lines></class>'
+               '</classes></package></packages></coverage>\n')
+        old = time.time() - 3600
+        os.utime(self.repo / "coverage.xml", (old, old))
+        result = run_check(self.repo)
+        self.assertEqual(result.coverage.status, "stale")
+        self.assertEqual(result.coverage_findings[0].severity, Severity.MEDIUM)
+        self.assertTrue(result.passed)
 
 
 if __name__ == "__main__":

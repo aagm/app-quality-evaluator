@@ -465,7 +465,7 @@ Ejecuta el análisis completo sobre `PATH` (por defecto `.`).
 | `--no-gate` | `bool` | `False` | Devuelve siempre exit code `0` aunque falle el Quality Gate (útil para auditoría inicial) |
 
 #### `qeval check [PATH]` (`v0.4.0`)
-Verificación diferencial contra una base git (`--base`, por defecto `HEAD`; para ramas se usa el `merge-base`). Analiza base y árbol de trabajo con la misma configuración (la de la base salvo `--trust-head-config`), sin cobertura ni `--ai`, y falla (`exit 1`) por hallazgos nuevos o empeorados (huella: regla, ruta con renombrados, título y mensaje con números enmascarados) y por señales `TAMPER-*` con severidad `>= --fail-on` (`high` por defecto). `--hook` implementa el protocolo *Stop hook* de Claude Code (stdin JSON, `exit 2` + stderr para bloquear, respeta `stop_hook_active`). Salidas `terminal` y `json`.
+Verificación diferencial contra una base git (`--base`, por defecto `HEAD`; para ramas se usa el `merge-base`). Analiza base y árbol de trabajo con la misma configuración (la de la base salvo `--trust-head-config`), sin cobertura ni `--ai`, y falla (`exit 1`) por hallazgos nuevos o empeorados (huella: regla, ruta con renombrados, título y mensaje con números enmascarados) y por señales `TAMPER-*` con severidad `>= --fail-on` (`high` por defecto). Mide además la cobertura de las líneas cambiadas (`TEST-007`, ver Escenario 19) con el reporte por línea más reciente, o ejecutando la suite con `--run-tests` (`TEST-008` si falla); `--coverage PATH` fija el reporte y `--no-coverage` lo desactiva. `--hook` implementa el protocolo *Stop hook* de Claude Code (stdin JSON, `exit 2` + stderr para bloquear, respeta `stop_hook_active`). Salidas `terminal` y `json`.
 
 #### `qeval init [PATH]`
 Genera un archivo `.qeval.toml` inicial detectando automáticamente el tipo de proyecto, lenguajes y herramientas de test presentes.
@@ -506,6 +506,8 @@ fail_on_critical_security = true
 min_pillar_scores = { security = 75.0, tests = 50.0 }
 fail_on_any_critical = true                               # v0.4.0
 blocking_rules = ["AGENT-001", "AGENT-002", "AGENT-003"]  # v0.4.0: HIGH+ bloquea el gate
+min_diff_coverage = 80.0                                  # v0.4.0: qeval check, cobertura de líneas cambiadas
+require_diff_coverage = false                             # v0.4.0: exigir reporte reciente (o --run-tests)
 
 [thresholds.maintainability]
 max_file_sloc = 400
@@ -768,6 +770,11 @@ Tip: Ejecuta `qeval scan --ai` para auditoría semántica de sobre-ingeniería o
 - **Given** código TypeScript con firmas multilínea, `async function`, arrow functions con tipo de retorno, métodos de clase, imports multilínea con `type`, una `interface` con métodos, `?.` y `??`, y texto con forma de función dentro de comentarios y strings.
 - **When** se construye el contexto del proyecto.
 - **Then** se extraen `load`, `shout` y `get` con sus parámetros, no se extraen las falsas funciones de comentarios o strings, `??` suma complejidad y `?.` no, el import resuelve a `src/types.ts`, la `interface` con métodos cuenta como abstracción (las de solo datos no) y `it.skip` se reconoce como test.
+
+### Escenario 19: Cobertura de las Líneas Cambiadas (`TEST-007`, `TEST-008`) (`v0.4.0`)
+- **Given** un repositorio git con `shop/pricing.py` probado, y un cambio sin commitear que añade `apply_coupon()` sin tests.
+- **When** el usuario ejecuta `qeval check . --run-tests`.
+- **Then** `qeval` ejecuta `pytest --cov --cov-report=xml`, cruza `git diff -U0` (y los archivos nuevos) con las líneas del reporte y emite `TEST-007` `HIGH` con el porcentaje (`< min_diff_coverage`, 80% por defecto) y los rangos sin cubrir por archivo (los archivos que el reporte no menciona cuentan como no cubiertos); al añadir un test que ejecuta `apply_coupon()` la cobertura del cambio llega al 100% y el check pasa; si un test falla se emite `TEST-008` con los tests `FAILED`; sin `--run-tests`, un reporte anterior a los cambios produce `TEST-007` `MEDIUM` (`HIGH` con `require_diff_coverage = true`) y la ausencia de reporte no bloquea salvo con esa opción. Formatos por línea soportados: Cobertura XML, LCOV, coverage.py JSON e Istanbul `coverage-final.json`.
 
 ---
 
