@@ -177,7 +177,7 @@ uv run qeval check . -f json -o check.json
 | Flag | Por defecto | Descripción |
 | :--- | :--- | :--- |
 | `--base REF` | `HEAD` | Commit, rama o tag de referencia |
-| `--fail-on` | `high` | Severidad mínima que hace fallar (`critical`, `high`, `medium`, `low`, `none`) |
+| `--fail-on` | `high` | Severidad mínima que hace fallar (`critical`, `high`, `medium`, `low`, `never`) |
 | `--trust-head-config` | `False` | Usa `.qeval.toml` / `.qevalignore` del árbol de trabajo. Por defecto se usa la configuración **de la base**, así un agente no puede relajar los umbrales para aprobar |
 | `--hook` | `False` | Modo *Stop hook* de Claude Code (ver abajo) |
 | `-f`, `-o`, `-p` | | Formato (`terminal`/`json`), archivo de salida y pilares |
