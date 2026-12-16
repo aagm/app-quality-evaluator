@@ -108,6 +108,7 @@ class TerminalReporter(BaseReporter):
             (
                 f"│ Lenguajes: {langs} · {proj.files_scanned.get('source', 0)} fuente · "
                 f"{proj.files_scanned.get('test', 0)} tests · {proj.total_sloc:,} SLOC"
+                + (f" · {proj.files_scanned['generated']} generados omitidos" if proj.files_scanned.get("generated") else "")
             ),
             f"│ Quality Gate: {gate_text}",
         ]

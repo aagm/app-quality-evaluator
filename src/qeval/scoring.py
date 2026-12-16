@@ -250,6 +250,7 @@ def build_evaluation_report(
             "source": len(context.scan_result.source_files),
             "test": len(context.scan_result.test_files),
             "config": len(context.scan_result.config_files),
+            "generated": len(context.scan_result.generated_files),
         },
         total_sloc=total_sloc,
         test_sloc=test_sloc,

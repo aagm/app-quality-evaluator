@@ -81,6 +81,7 @@ class MarkdownReporter(BaseReporter):
                 f"- **Archivos analizados:** {proj.files_scanned.get('source', 0)} fuente, "
                 f"{proj.files_scanned.get('test', 0)} tests, {proj.files_scanned.get('config', 0)} config "
                 f"({proj.total_sloc} SLOC)"
+                + (f"; {proj.files_scanned['generated']} generados omitidos" if proj.files_scanned.get("generated") else "")
             ),
             "",
         ]

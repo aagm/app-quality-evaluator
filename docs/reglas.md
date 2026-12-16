@@ -65,4 +65,5 @@ Lista completa con fórmula y ejemplos: `qeval rules` y `qeval explain <RULE_ID>
 
 ### Manipulación del control de calidad (solo `qeval check`)
 
+- **`TAMPER-006`** (solo `qeval check`): el cambio marca como generado (`@generated`, `DO NOT EDIT`...) un archivo que se analizaba en la base (`HIGH`), o añade un archivo nuevo ya marcado (`MEDIUM`). El código generado no se analiza, así que la cabecera no puede usarse para esconder código.
 - **`TAMPER-001` .. `TAMPER-005`** (solo `qeval check`): archivos de test borrados, tests debilitados (menos aserciones, tautologías, tests eliminados), `skip`/`xfail` nuevos, supresiones nuevas (`noqa`, `type: ignore`, `eslint-disable`, `qeval:ignore`, `pragma: no cover`...) y cambios en la configuración de calidad (`.qeval.toml`, `.qevalignore`, `[tool.*]` de `pyproject`, configuración de `pytest`/`coverage`/`ruff`/`mypy`/`eslint`/`jest`...).

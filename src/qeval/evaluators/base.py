@@ -465,6 +465,17 @@ RULES_CATALOG: dict[str, RuleSpec] = {
         good_example='Cambiar umbrales en un PR separado revisado por una persona',
         recommendation='Revierte el cambio de configuración o sepáralo en un PR revisado.',
     ),
+    'TAMPER-006': RuleSpec(
+        rule_id='TAMPER-006',
+        pillar='maintainability',
+        default_severity=Severity.HIGH,
+        title='Archivo marcado como generado (qeval check)',
+        description='El cambio pone una cabecera de código generado (`@generated`, `DO NOT EDIT`, `automatically generated`...) que saca el archivo del análisis: HIGH si el archivo se analizaba en la base, MEDIUM si es nuevo.',
+        formula='generado(head) y no generado(base)',
+        bad_example='// @generated  añadido a un archivo escrito a mano con hallazgos',
+        good_example='Cabecera puesta por la herramienta que genera el archivo (Payload, protoc, OpenAPI...)',
+        recommendation='Quita la cabecera de los archivos escritos a mano.',
+    ),
 }
 
 

@@ -494,6 +494,7 @@ exclude = [
   "*.generated.ts"
 ]
 ignore_rules = ["MAINT-004"] # reglas desactivadas globalmente
+skip_generated = true        # omite el código con cabecera de generado (por defecto)
 
 [weights]
 maintainability = 0.25
@@ -761,6 +762,8 @@ Tip: Ejecuta `qeval scan --ai` para auditoría semántica de sobre-ingeniería o
 - **Given** un `coverage.xml` con `line-rate="1.0"` pero sin datos por archivo, otro con datos por archivo pero más antiguo que el código, y un `eval()` silenciado con `# qeval:ignore SEC-002`.
 - **When** el usuario ejecuta `qeval scan`.
 - **Then** ambos reportes se descartan con `TEST-006` y el pilar de tests vuelve al modo estático (tope `75.0`); el resumen incluye `suppressed = {"total": 1, "inline": 1, "config": 0, "by_rule": {"SEC-002": 1}}` y la cabecera del terminal lo muestra.
+
+**Código generado:** los archivos de código y tests cuya cabecera (comentarios de las 15 primeras líneas) dice que son generados (`@generated`, `DO NOT EDIT`, `DO NOT MODIFY`, `auto-generated`, `automatically generated`) no se analizan, porque nadie los escribe a mano; el informe los cuenta en `project.files_scanned.generated`. Se desactiva con `[scan] skip_generated = false`. En `qeval check`, marcar como generado un archivo que se analizaba en la base es `TAMPER-006` (`HIGH`), y añadir un archivo nuevo ya marcado, `TAMPER-006` (`MEDIUM`).
 
 ### Escenario 16: Verificación Diferencial y Anti-Manipulación (`qeval check`, `TAMPER-001` .. `TAMPER-005`) (`v0.4.0`)
 - **Given** un repositorio git limpio y, sobre él, cambios sin commitear que borran un archivo de test, sustituyen una aserción por `assert True`, añaden `@pytest.mark.skip`, añaden `# noqa` y relajan `.qeval.toml`, más otro cambio que introduce un nombre no definido.

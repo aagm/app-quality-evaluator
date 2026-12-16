@@ -118,6 +118,7 @@ class QEvalConfig:
     project_type: str = "application"
     languages: list[str] = field(default_factory=lambda: ["auto"])
     exclude: list[str] = field(default_factory=list)
+    skip_generated: bool = True
     ignore_rules: set[str] = field(default_factory=set)
     forbidden_imports: list[dict[str, str]] = field(default_factory=list)
     weights: dict[str, float] = field(
@@ -189,6 +190,10 @@ def _apply_scan_and_arch(cfg: QEvalConfig, raw: dict[str, Any]) -> None:
     scan = raw.get("scan", {})
     if "exclude" in scan:
         cfg.exclude = [str(pattern) for pattern in scan["exclude"]]
+    if "skip_generated" in scan:
+        if not isinstance(scan["skip_generated"], bool):
+            raise ConfigError("`scan.skip_generated` debe ser true o false.")
+        cfg.skip_generated = scan["skip_generated"]
     if "ignore_rules" in scan:
         cfg.ignore_rules = {str(rule).upper() for rule in scan["ignore_rules"]}
 
@@ -303,6 +308,7 @@ def generate_default_config_toml(root_path: Path, languages: list[str]) -> str:
         f"languages = [{lang_literal}]\n\n"
         "[scan]\n"
         'exclude = ["migrations/**", "*.generated.ts"]\n'
+        "skip_generated = true           # omite el código con cabecera de generado (@generated, DO NOT EDIT...)\n"
         "ignore_rules = []\n\n"
         "[weights]\n"
         "maintainability = 0.25\n"

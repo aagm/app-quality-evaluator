@@ -2,7 +2,7 @@
 
 [← Volver al README](../README.md)
 
-Analiza la base git (`--base`, por defecto `HEAD`; para ramas se usa el `merge-base`) y el árbol de trabajo **con la misma configuración**, y solo falla por lo que ha cambiado: hallazgos nuevos, hallazgos empeorados y señales de manipulación (`TAMPER-*`). La base se exporta con `git archive` a un directorio temporal: no toca el índice, el `stash` ni el árbol de trabajo.
+Analiza la base git (`--base`, por defecto `HEAD`; para ramas se usa el `merge-base`) y el árbol de trabajo **con la misma configuración**, y solo falla por lo que ha cambiado: hallazgos nuevos, hallazgos empeorados y señales de manipulación (`TAMPER-*`). La base se exporta con `git archive` a un directorio temporal: no toca el índice, el `stash` ni el árbol de trabajo. Como el código generado no se analiza, poner una cabecera `@generated` o `DO NOT EDIT` a un archivo escrito a mano es `TAMPER-006`.
 
 ```bash
 # ¿Ha empeorado algo respecto al último commit?

@@ -90,6 +90,7 @@ def run_scan_with_context(
         exclude_patterns=config.exclude,
         allowed_languages=config.languages,
         qevalignore_patterns=opts.qevalignore_patterns,
+        skip_generated=config.skip_generated,
     )
     n_files = len(scan_result.source_files) + len(scan_result.test_files)
     report_progress(f"Analizando {n_files} archivos de código y tests…")

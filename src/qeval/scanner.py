@@ -133,6 +133,28 @@ class ScanResult:
     sensitive_unignored_files: list[str] = field(default_factory=list)
     detected_languages: list[str] = field(default_factory=list)
     gitignore_patterns: list[str] = field(default_factory=list)
+    generated_files: list[str] = field(default_factory=list)  # code/test files skipped as generated
+
+
+GENERATED_HEADER_LINES = 15
+_COMMENT_PREFIXES: tuple[str, ...] = ("//", "#", "/*", "*", "<!--", "--", ";")
+_GENERATED_MARKER_RE = re.compile(
+    r"@generated\b|\bdo not (?:edit|modify)\b|\bauto-?generated\b|\bautomatically generated\b",
+    re.IGNORECASE,
+)
+
+
+def is_generated_content(lines: list[str]) -> bool:
+    """Return True if a header comment says the file is generated (`@generated`, `DO NOT EDIT`...).
+
+    Only comment lines among the first `GENERATED_HEADER_LINES` count, the way GitHub Linguist,
+    Go (`// Code generated ... DO NOT EDIT.`) and Payload/protoc/OpenAPI generators mark their output.
+    """
+    for raw in lines[:GENERATED_HEADER_LINES]:
+        line = raw.strip()
+        if line.startswith(_COMMENT_PREFIXES) and _GENERATED_MARKER_RE.search(line):
+            return True
+    return False
 
 
 def read_ignore_file(path: Path) -> list[str]:
@@ -308,8 +330,9 @@ def _process_walk_file(
     lang_filter: set[str] | None,
     result: ScanResult,
     language_counts: dict[str, int],
+    skip_generated: bool = True,
 ) -> None:
-    """Inspect and register a single discovered file entry."""
+    """Inspect and register a single discovered file entry (generated code is set aside)."""
     all_ignores, gitignore_patterns = ignore_sets
     file_path = Path(dirpath) / filename
     rel_path = file_path.relative_to(resolved_root).as_posix()
@@ -318,8 +341,12 @@ def _process_walk_file(
     if _is_ignored_by_patterns(rel_path, all_ignores, is_dir=False):
         return
     scanned = _build_scanned_file(file_path, rel_path, lang_filter)
-    if scanned is not None:
-        _register_scanned_file(scanned, result, language_counts)
+    if scanned is None:
+        return
+    if skip_generated and scanned.category != "config" and is_generated_content(scanned.lines):
+        result.generated_files.append(rel_path)
+        return
+    _register_scanned_file(scanned, result, language_counts)
 
 
 def scan_project(
@@ -327,6 +354,7 @@ def scan_project(
     exclude_patterns: list[str] | None = None,
     allowed_languages: list[str] | None = None,
     qevalignore_patterns: list[str] | None = None,
+    skip_generated: bool = True,
 ) -> ScanResult:
     """Walk `root_path`, honoring ignore rules, and classify project files.
 
@@ -359,6 +387,7 @@ def scan_project(
                 lang_filter,
                 result,
                 language_counts,
+                skip_generated,
             )
 
     result.detected_languages = [

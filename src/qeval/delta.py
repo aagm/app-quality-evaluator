@@ -381,6 +381,30 @@ def detect_config_changes(base_root: Path, head_root: Path, status: dict[str, st
     return findings
 
 
+def detect_new_generated_markers(base: ProjectContext, head: ProjectContext, renames: dict[str, str]) -> list[Finding]:
+    """`TAMPER-006`: files the change marks as generated, which takes them out of the analysis."""
+    base_generated = {renames.get(p, p) for p in base.scan_result.generated_files}
+    base_analyzed = {renames.get(f.rel_path, f.rel_path) for f in _all_files(base)}
+    findings: list[Finding] = []
+    for path in head.scan_result.generated_files:
+        if path in base_generated:
+            continue
+        if path in base_analyzed:
+            findings.append(_tamper("TAMPER-006", Severity.HIGH, path, 1, (
+                "Archivo marcado como generado en este cambio",
+                "El archivo se analizaba en la base y ahora tiene una cabecera de código generado "
+                "(`@generated`, `DO NOT EDIT`...), así que qeval deja de analizarlo.",
+                "Quita la cabecera si el archivo se escribe a mano; si de verdad pasa a generarse, sepáralo en un PR revisado.",
+            )))
+        else:
+            findings.append(_tamper("TAMPER-006", Severity.MEDIUM, path, 1, (
+                "Archivo nuevo marcado como generado",
+                "El archivo es nuevo y su cabecera dice que es código generado, así que qeval no lo analiza.",
+                "Comprueba que lo produce una herramienta; si se escribe a mano, quita la cabecera.",
+            )))
+    return findings
+
+
 def detect_tampering(
     base: ProjectContext,
     head: ProjectContext,
@@ -392,6 +416,7 @@ def detect_tampering(
     findings.extend(detect_weakened_tests(base, head, renames))
     findings.extend(detect_new_suppressions(base, head, renames))
     findings.extend(detect_config_changes(base.root_path, head.root_path, status))
+    findings.extend(detect_new_generated_markers(base, head, renames))
     return findings
 
 
